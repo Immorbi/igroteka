@@ -202,13 +202,46 @@ const GAME_INFO = {
     art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Два поля морского боя в море', style: 'background-image:url(ui/art-battleship.webp)' }),
   },
   words: {
-    desc: 'Составляйте слова из букв на поле с бонусными клетками. Слова проверяет соперник.',
+    desc: 'Составляйте слова из букв на поле с бонусными клетками. Все слова сверяются со словарём.',
     art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Слово Словодел из фишек, обвитых лозой', style: 'background-image:url(ui/art-words.webp)' }),
   },
 };
 
 /* ---------- навигация ---------- */
 const app = document.getElementById('app');
+
+/* ---------- масштаб под экран ----------
+   Вёрстка рассчитана на ширину DESIGN_W. На любом экране интерфейс равномерно увеличивается или уменьшается:
+   лобби — по ширине, партия — так, чтобы целиком помещалась на экран и по ширине, и по высоте. */
+const DESIGN_W = 400;
+let fitKey = '', fitZ = 1;
+function fit(force) {
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const room = app.querySelector('.room');
+  const zoomedBoard = !!app.querySelector('.words.zoomed');
+  const wide = !room && vw >= 900 && vw > vh * 1.15;
+  const key = [vw, vh, document.body.className, app.firstElementChild?.className, !!app.querySelector('.bs-boards.battle'), zoomedBoard, wide].join('|');
+  if (!force && key === fitKey) return;
+  fitKey = key;
+  app.classList.toggle('wide', wide);
+  let z = vw / (wide ? 880 : DESIGN_W);
+  if (room && !zoomedBoard) {
+    app.style.setProperty('--z', 1);
+    app.style.width = DESIGN_W + 'px';         // мерим ровно на расчётной ширине
+    const natural = app.scrollHeight;          // высота партии без масштаба
+    app.style.width = '';
+    if (natural > 0) z = Math.min(z, vh / natural);
+  } else if (zoomedBoard) z = fitZ;            // в режиме лупы масштаб не трогаем
+  else z = Math.min(z, 1.6);
+  z = Math.max(0.6, Math.min(z, 2.4));
+  fitZ = z;
+  app.style.setProperty('--z', z.toFixed(3));
+}
+let fitQueued = false;
+const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fit(); }); } };
+new MutationObserver(fitSoon).observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+addEventListener('resize', fitSoon);
+document.fonts?.ready.then(() => fit(true));
 let es = null;
 let currentView = null;
 let lanBase = null;
