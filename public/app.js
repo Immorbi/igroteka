@@ -1,0 +1,603 @@
+'use strict';
+
+/* ---------- утилиты ---------- */
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } },
+};
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : String(c));
+  }
+  return el;
+}
+const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+// Фишки: если есть нарезанные картинки public/tiles/0..31.webp — берём их, иначе рисуем стилем.
+const ALPHABET = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
+const ROWS = 'АБВГДЕЖЗИКЛМНОП';
+let tilesReady = false;
+const tileProbe = new Image();
+tileProbe.onload = () => { tilesReady = true; currentView?.rerender(); };
+tileProbe.src = 'tiles/0.webp';
+function letterTile(l, value, tag, props = {}) {
+  const idx = ALPHABET.indexOf(l);
+  const cls = 'tile ' + (props.class || '');
+  if (tilesReady && idx >= 0) {
+    return h(tag, { ...props, class: cls + ' img', 'aria-label': `${l}, ${value} очк.`, style: `background-image:url(tiles/${idx}.webp)` });
+  }
+  return h(tag, { ...props, class: cls + tileTint(l) }, l, h('sub', {}, value));
+}
+// Перетаскивание фишки пальцем или мышью. Короткое касание остаётся обычным нажатием (onclick).
+// onDrop(el) получает элемент под пальцем в момент отпускания.
+function dragTile(e, src, onDrop) {
+  if (e.button > 0) return;
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+  const root = src.closest('.words');
+  let ghost = null, over = null;
+  const hit = (ev) => {
+    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    return el && (el.closest('[data-free]') || el.closest('.rack'));
+  };
+  const moveH = (ev) => {
+    if (ev.pointerId !== id) return;
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      const r = src.getBoundingClientRect();
+      ghost = src.cloneNode(true);
+      ghost.classList.add('drag-ghost');
+      ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+      document.body.append(ghost);
+      src.classList.add('drag-src');
+      root?.classList.add('dragging');
+    }
+    ev.preventDefault();
+    ghost.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px) translate(-50%, -60%) scale(1.15)`;
+    const t = hit(ev);
+    if (t !== over) { over?.classList.remove('drop'); over = t; over?.classList.add('drop'); }
+  };
+  const end = (ev) => {
+    if (ev.pointerId !== id) return;
+    removeEventListener('pointermove', moveH);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    if (!ghost) return;
+    ghost.remove(); src.classList.remove('drag-src'); root?.classList.remove('dragging'); over?.classList.remove('drop');
+    // после перетаскивания браузер пришлёт click — гасим его, чтобы не сработало обычное нажатие
+    const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+    addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', eat, true), 350);
+    if (ev.type === 'pointerup') onDrop(hit(ev));
+  };
+  addEventListener('pointermove', moveH, { passive: false });
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+}
+// Цвет «капли» в углу фишки — как на картинке с буквами.
+const tileTint = (l) => ' t' + ((l.codePointAt(0) * 7) % 4);
+const svg = (markup) => { const s = h('span', { class: 'mark', 'aria-hidden': 'true' }); s.innerHTML = markup; return s; };
+const MARK_X = '<svg viewBox="0 0 100 100"><path d="M22 22 78 78M78 22 22 78" stroke="currentColor" stroke-width="13" stroke-linecap="round" fill="none"/></svg>';
+const MARK_O = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="29" stroke="currentColor" stroke-width="13" fill="none"/></svg>';
+// Нарисованные крестики и нолики (public/ui/ttt-*.webp); вариант рисунка чередуется по клеткам, чтобы было живее.
+const tttMark = (v, i, small = false) => h('span', {
+  class: 'mark img', 'aria-hidden': 'true',
+  style: `background-image:url(ui/ttt-${v === 0 ? 'x' : 'o'}${small ? 's' : ''}${(i * 5) % 3 === 1 ? 2 : 1}.webp)`,
+});
+
+// Версия для GitHub Pages: сервера нет, комнаты живут прямо в браузере (только игра с ботом).
+// Логика та же, что на сервере (core.js), игры — те же файлы из games/. Комнаты хранятся в localStorage.
+const STATIC = !!window.IGROTEKA_STATIC;
+const localHub = STATIC ? (() => {
+  const KEY = 'igroteka:rooms';
+  let saveTimer = null;
+  const hub = IgrotekaCore.createHub({
+    games: window.IGROTEKA_GAMES,
+    makeToken: () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join(''),
+    onChange: () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(hub.dump())); } catch {} }, 300);
+    },
+  });
+  try { hub.load(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch {}
+  return hub;
+})() : null;
+const clone = (x) => JSON.parse(JSON.stringify(x)); // как будто пришло по сети: страница не меняет состояние игры напрямую
+
+async function api(method, url, data) {
+  if (STATIC) {
+    const parts = url.split('?')[0].split('/').filter(Boolean).slice(1); // без «api»
+    if (parts[0] === 'info') return { urls: [] };
+    const r = localHub.handle(method, parts, clone(data || {}));
+    if (r.status >= 400) throw new Error(r.data.error || 'Ошибка');
+    return clone(r.data);
+  }
+  const r = await fetch(url.replace(/^\//, ''), {
+    method,
+    headers: data ? { 'Content-Type': 'application/json' } : {},
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Ошибка сети');
+  return j;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ---------- стикеры ---------- */
+// Картинка public/stickers.png — сетка 5×5. Пока её нет, стикеры не показываются.
+const STICKERS = [
+  'Привет', 'Хм', 'Ха-ха', 'Дубль!', 'Посвистываю',
+  'Ура', 'Подмигиваю', 'Ржу', 'Класс', 'Тебе цветы',
+  'Бе-бе-бе', 'Круто', 'Чмок', 'Ого!', 'Волнуюсь',
+  'Довольный', 'Сдаюсь', 'Ну-ну', 'Закатил глаза', 'Не понял',
+  'Хи-хи, коварно', 'Злюсь', 'Ха, ты!', 'Рукалицо', 'Подумаю',
+];
+let spriteReady = false;
+const sprite = new Image();
+sprite.onload = () => { spriteReady = true; currentView?.rerender(); };
+sprite.src = 'stickers.png';
+
+function stickerEl(id, cls = '') {
+  const col = id % 5, row = Math.floor(id / 5);
+  return h('span', {
+    class: 'sticker img ' + cls, role: 'img', 'aria-label': STICKERS[id] || '',
+    style: `background-image:url(stickers.png);background-position:${col * 25}% ${row * 25}%`,
+  });
+}
+
+function popSticker(seat, id) {
+  const badge = document.querySelector(`.player[data-seat="${seat}"]`);
+  if (!badge || !spriteReady) return;
+  const r = badge.getBoundingClientRect();
+  const el = stickerEl(id, 'pop');
+  el.style.left = `${r.left + r.width / 2}px`;
+  el.style.top = `${r.top}px`;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2800);
+}
+
+/* ---------- описание игр для лобби ---------- */
+const GAME_INFO = {
+  tictactoe: {
+    desc: 'Классика 3×3. Соберите три в ряд раньше соперника.',
+    art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Поле крестиков-ноликов в рамке', style: 'background-image:url(ui/art-tictactoe.webp)' }),
+  },
+  connect4: {
+    desc: 'Бросайте фишки в колонки и выстройте четыре в ряд.',
+    art: () => h('div', { class: 'art art-c4' }, Array.from({ length: 12 }, (_, i) =>
+      h('span', { class: [8, 9, 10, 4, 5, 0].includes(i) ? (i % 2 ? 'p1' : 'p0') : '' }))),
+  },
+  battleship: {
+    desc: 'Флот на поле 10×10. Найдите и потопите все корабли соперника.',
+    art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Два поля морского боя в море', style: 'background-image:url(ui/art-battleship.webp)' }),
+  },
+  words: {
+    desc: 'Составляйте слова из букв на поле с бонусными клетками. Слова проверяет соперник.',
+    art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Слово Словодел из фишек, обвитых лозой', style: 'background-image:url(ui/art-words.webp)' }),
+  },
+};
+
+/* ---------- навигация ---------- */
+const app = document.getElementById('app');
+let es = null;
+let currentView = null;
+let lanBase = null;
+api('GET', '/api/info').then((i) => { lanBase = i.urls[0] || null; }).catch(() => {});
+
+function route() {
+  if (es) { es.close(); es = null; }
+  currentView = null;
+  document.body.classList.remove('theme-words', 'theme-ttt');
+  const code = new URLSearchParams(location.search).get('room');
+  if (code) openRoom(code.toUpperCase()); else showLobby();
+}
+function go(url) { history.pushState(null, '', url); route(); }
+window.addEventListener('popstate', route);
+
+function roomLink(code) {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  return local && lanBase ? `${lanBase}/?room=${code}` : `${location.origin}${location.pathname}?room=${code}`;
+}
+async function copyLink(code) {
+  const link = roomLink(code);
+  try { await navigator.clipboard.writeText(link); toast('Ссылка скопирована. Отправьте её другу'); }
+  catch { prompt('Скопируйте ссылку:', link); }
+}
+
+/* ---------- лобби ---------- */
+async function showLobby(err) {
+  const nameInput = h('input', { class: 'input', placeholder: 'Например, Маша', maxlength: 20, value: store.get('name') || '', id: 'name' });
+  nameInput.addEventListener('input', () => store.set('name', nameInput.value.trim()));
+  const codeInput = h('input', { class: 'input code', placeholder: 'КОД', maxlength: 5, 'aria-label': 'Код комнаты' });
+  const games = await api('GET', '/api/games').catch(() => []);
+
+  const create = async (id, btn, bot = false) => {
+    btn.disabled = true;
+    try {
+      const r = await api('POST', '/api/rooms', { game: id, name: nameInput.value, bot });
+      store.set('token:' + r.room, r.token);
+      go('?room=' + r.room);
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  };
+
+  put(app, 
+    h('header', { class: 'hero' },
+      h('h1', { class: 'plate pl-title pl-hero' }, 'Игротека'),
+      h('p', { class: 'lead' }, 'Настольные игры на двоих. Позовите друга по ссылке или сыграйте с ботом.')),
+    err ? h('p', { class: 'error' }, err) : null,
+    h('section', { class: 'panel name-panel' }, h('label', { class: 'label', for: 'name' }, 'Как вас зовут'), nameInput),
+    h('section', { class: 'cards' }, games.map((g) => {
+      const info = GAME_INFO[g.id] || { desc: '', art: () => null };
+      const friend = STATIC ? null : h('button', { class: 'btn friend' }, 'С другом');
+      friend?.addEventListener('click', () => create(g.id, friend));
+      const bot = h('button', { class: 'btn bot' }, 'С ботом');
+      bot.addEventListener('click', () => create(g.id, bot, true));
+      return h('article', { class: 'card', 'data-game': g.id }, info.art(), h('h2', {}, g.title), h('p', {}, info.desc), h('div', { class: 'row' }, friend, bot));
+    })),
+    STATIC ? h('p', { class: 'panel join muted' }, 'Здесь все игры с ботом. Чтобы играть с другом по ссылке, запустите Игротеку у себя: инструкция в README на GitHub.') : h('form', {
+      class: 'panel join',
+      onsubmit: (e) => { e.preventDefault(); const c = codeInput.value.trim().toUpperCase(); if (c) go('?room=' + c); },
+    }, h('span', { class: 'label' }, 'Есть код комнаты от друга?'), h('div', { class: 'row join-row' }, codeInput, h('button', { class: 'btn compact ok' }, 'Войти'))),
+  );
+}
+
+/* ---------- вход в комнату ---------- */
+async function openRoom(code) {
+  put(app, h('p', { class: 'muted center' }, 'Подключаемся…'));
+  let info;
+  try { info = await api('GET', '/api/rooms/' + code); }
+  catch (e) { history.replaceState(null, '', location.pathname); return showLobby(e.message); }
+
+  const tok = store.get('token:' + code);
+  if (tok || info.players >= info.maxPlayers) return connect(code, tok);
+
+  const nameInput = h('input', { class: 'input', placeholder: 'Ваше имя', maxlength: 20, value: store.get('name') || '', id: 'jname' });
+  const btn = h('button', { class: 'btn primary' }, 'Присоединиться');
+  put(app, h('form', {
+    class: 'panel narrow',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      try {
+        store.set('name', nameInput.value.trim());
+        const r = await api('POST', `/api/rooms/${code}/join`, { name: nameInput.value });
+        store.set('token:' + code, r.token);
+        connect(code, r.token);
+      } catch (err) { toast(err.message); btn.disabled = false; }
+    },
+  },
+  h('p', { class: 'muted' }, `Приглашение в комнату ${code}`),
+  h('h2', {}, info.title),
+  h('label', { class: 'label', for: 'jname' }, 'Как вас зовут'), nameInput, btn,
+  h('button', { class: 'link', type: 'button', onclick: () => go(location.pathname) }, '← Все игры')));
+  nameInput.focus();
+}
+
+function connect(code, tok) {
+  const view = { code, tok, root: h('div', { class: 'room' }), snap: null, seenChat: null, stickersOpen: false };
+  view.rerender = () => { if (view.snap) renderRoom(view, view.snap); };
+  currentView = view;
+  put(app, view.root);
+  const onSnap = (snap) => {
+    view.snap = snap;
+    renderRoom(view, snap);
+    const fresh = view.seenChat == null ? [] : snap.chat.filter((m) => m.n > view.seenChat);
+    view.seenChat = snap.chat.reduce((a, m) => Math.max(a, m.n), view.seenChat ?? 0);
+    fresh.forEach((m, k) => setTimeout(() => popSticker(m.seat, m.id), k * 250));
+  };
+  if (STATIC) {
+    const unsubscribe = localHub.subscribe(code, tok, (snap) => setTimeout(() => onSnap(clone(snap))));
+    if (!unsubscribe) { history.replaceState(null, '', location.pathname); return showLobby('Комната не найдена'); }
+    es = { close: unsubscribe };
+    return;
+  }
+  es = new EventSource(`api/rooms/${code}/stream${tok ? `?token=${encodeURIComponent(tok)}` : ''}`);
+  es.onmessage = (e) => onSnap(JSON.parse(e.data));
+  es.onerror = () => view.root.classList.add('offline');
+  es.onopen = () => view.root.classList.remove('offline');
+}
+
+/* ---------- комната ---------- */
+const canPlay = (s) => s.seat >= 0 && s.state && s.state.winner == null && s.state.turn === s.seat;
+
+function statusText(s) {
+  const st = s.state, me = s.seat;
+  const name = (i) => s.players[i]?.name || 'соперник';
+  if (!st) return me >= 0 ? 'Ждём второго игрока' : 'Ждём игроков…';
+  if (st.winner === 'draw') return 'Ничья!';
+  if (st.winner != null) return st.winner === me ? 'Вы победили!' : `Победа: ${name(st.winner)}`;
+  if (s.game === 'battleship' && st.phase === 'setup') {
+    if (me < 0) return 'Игроки расставляют флот…';
+    return st.ready[me] ? 'Соперник расставляет флот…' : 'Расставьте флот';
+  }
+  if (s.game === 'words' && st.pending) {
+    if (me === st.pending.seat) return 'Соперник проверяет слова…';
+    return me >= 0 ? 'Проверьте слова соперника' : 'Проверка слова…';
+  }
+  if (me < 0) return `Ходит ${name(st.turn)}`;
+  return st.turn === me ? 'Ваш ход' : `Ходит ${name(st.turn)}`;
+}
+
+function renderRoom(view, s) {
+  const act = (action, data = {}) =>
+    api('POST', `/api/rooms/${view.code}/${action}`, { token: view.tok, ...data })
+      .then(() => true).catch((e) => { toast(e.message); return false; });
+  const move = (m) => act('move', { move: m });
+  const st = s.state;
+  document.body.classList.toggle('theme-words', s.game === 'words');
+  document.body.classList.toggle('theme-ttt', s.game === 'tictactoe');
+  const turnActive = st && st.winner == null && !(s.game === 'battleship' && st.phase === 'setup');
+
+  const players = [0, 1].map((i) => {
+    const p = s.players[i];
+    return h('div', { class: `player p${i}${turnActive && st.turn === i ? ' active' : ''}`, 'data-seat': i },
+      h('span', { class: 'chip' }),
+      h('span', { class: 'pname' }, p ? p.name : 'ждём…', i === s.seat ? h('em', {}, ' (вы)') : null),
+      h('span', { class: 'wins', title: 'победы в этой комнате' }, s.score[i] ?? 0));
+  });
+
+  let footer = null;
+  if (st && st.winner != null && s.seat >= 0) {
+    const voted = s.rematch.includes(s.seat);
+    footer = h('div', { class: 'footer' },
+      h('button', { class: 'btn ok', disabled: voted, onclick: () => act('rematch') }, voted ? 'Ждём соперника…' : 'Сыграть ещё'),
+      !voted && s.rematch.length ? h('span', { class: 'muted' }, 'Соперник хочет реванш!') : null);
+  }
+
+  const stickerBar = s.seat >= 0 && spriteReady ? h('div', { class: 'stickers' },
+    h('button', {
+      class: 'btn small scroll', 'aria-expanded': String(view.stickersOpen),
+      onclick: () => { view.stickersOpen = !view.stickersOpen; view.rerender(); },
+    }, stickerEl(0, 'tiny'), ' Стикеры'),
+    view.stickersOpen ? h('div', { class: 'sticker-grid' }, STICKERS.map((label, id) =>
+      h('button', {
+        class: 'sticker-btn', title: label, 'aria-label': label,
+        onclick: () => { view.stickersOpen = false; view.rerender(); act('sticker', { sticker: id }); },
+      }, stickerEl(id)))) : null) : null;
+
+  if (s.game === 'words' && st) {
+    put(view.root, RENDER.words(s, move, view, { status: statusText(s), mine: canPlay(s) && !st.pending, footer, stickerBar }));
+    return;
+  }
+  put(view.root, 
+    h('div', { class: 'topbar' },
+      h('button', { class: 'w-chip zoom-btn back-btn', 'aria-label': 'Все игры', title: 'Все игры', onclick: () => go(location.pathname) }, '←'),
+      h('span', { class: 'room-code plate pl-room' }, 'Комната ', h('b', {}, s.id)),
+      s.bot == null ? h('button', { class: 'btn small scroll', onclick: () => copyLink(s.id) }, 'Ссылка для друга') : null),
+    h('div', { class: 'center' }, h('h1', { class: 'room-title plate pl-title' }, s.title)),
+    h('div', { class: 'players' }, players),
+    stickerBar,
+    h('div', { class: 'board-wrap' }, st ? RENDER[s.game](s, move, view) : waiting(s)),
+    // чей ход — под полем, по центру, на плашке
+    h('div', { class: 'center' }, h('p', { class: 'status plate pl-status' + (canPlay(s) && !(st && st.pending) ? ' mine' : '') }, statusText(s))),
+    footer,
+    h('p', { class: 'offline-note' }, 'Связь потеряна, переподключаемся…'),
+  );
+}
+
+function waiting(s) {
+  if (s.seat < 0) return h('p', { class: 'muted' }, 'Комната ещё собирается.');
+  return h('div', { class: 'panel narrow center' },
+    h('p', {}, 'Отправьте другу ссылку или код комнаты:'),
+    h('p', { class: 'big-code' }, s.id),
+    h('code', { class: 'link-box' }, roomLink(s.id)),
+    h('button', { class: 'btn primary', onclick: () => copyLink(s.id) }, 'Скопировать ссылку'));
+}
+
+/* ---------- отрисовка игр ---------- */
+const LETTERS_BS = 'АБВГДЕЖЗИК';
+
+const RENDER = {
+  tictactoe(s, move) {
+    const st = s.state, mine = canPlay(s);
+    // Поле — картинка рамки, поверх её трёх клеток прозрачная сетка с кнопками.
+    return h('div', { class: 'ttt-frame' }, h('div', { class: 'ttt-grid' }, st.board.map((v, i) => h('button', {
+      class: `ttt-cell${v != null ? ' p' + v : ''}${st.line?.includes(i) ? ' win' : ''}`,
+      disabled: !(mine && v === null),
+      'aria-label': `Клетка ${i + 1}${v === 0 ? ', крестик' : v === 1 ? ', нолик' : ''}`,
+      onclick: () => move({ cell: i }),
+    }, v != null ? tttMark(v, i) : null))));
+  },
+
+  connect4(s, move, view) {
+    const st = s.state, mine = canPlay(s);
+    const key = st.last ? st.last.join() + ':' + st.board.flat().filter((v) => v !== null).length : '';
+    const animate = key && key !== view.c4last;
+    view.c4last = key;
+    const isWin = (r, c) => st.line?.some(([y, x]) => y === r && x === c);
+    // Поле — картинка рамки с прозрачными отверстиями поверх сетки: фишки видны в отверстиях и падают за рамкой.
+    return h('div', { class: 'c4-frame' }, h('div', { class: `c4${mine ? ' mine p' + s.seat : ''}` }, Array.from({ length: 7 }, (_, c) => h('button', {
+      class: 'c4-col', disabled: !mine || st.board[0][c] !== null,
+      'aria-label': `Колонка ${c + 1}`, onclick: () => move({ col: c }),
+    }, st.board.map((row, r) => {
+      const isLast = st.last && st.last[0] === r && st.last[1] === c;
+      return h('span', {
+        class: `c4-cell${row[c] != null ? ' p' + row[c] : ''}${isWin(r, c) ? ' win' : ''}${isLast ? ' last' : ''}${isLast && animate ? ' drop' : ''}`,
+        style: isLast && animate ? `--rows:${r + 1}` : null,
+      });
+    })))));
+  },
+
+  battleship(s, move) {
+    const st = s.state, me = s.seat;
+    const name = (i) => s.players[i]?.name || 'соперник';
+    const board = (i, title, onFire, cls = '') => {
+      const b = st.boards[i];
+      // Поле — картинка рамки с буквами и цифрами, поверх её клеток прозрачная сетка 10×10.
+      const cells = [];
+      b.grid.forEach((row, r) => {
+        row.forEach((v, c) => {
+          const last = st.last && st.last.board === i && st.last.r === r && st.last.c === c;
+          const cls = `bs-cell ${v || ''}${last ? ' last' : ''}`;
+          const label = `${LETTERS_BS[c]}${r + 1}`;
+          cells.push(onFire && !v
+            ? h('button', { class: cls, 'aria-label': 'Выстрел ' + label, onclick: () => onFire(r, c) })
+            : h('span', { class: cls }));
+        });
+      });
+      return h('div', { class: 'bs-board ' + cls },
+        h('div', { class: 'bs-title' }, title, h('span', { class: 'muted' }, `, кораблей: ${b.left}`)),
+        h('div', { class: 'bs-frame' }, h('div', { class: 'bs-grid' + (onFire ? ' armed' : '') }, cells)));
+    };
+
+    if (me < 0) return h('div', { class: 'bs-boards' }, board(0, name(0)), board(1, name(1)));
+    const setup = st.phase === 'setup';
+    const fire = canPlay(s) && !setup ? (r, c) => move({ type: 'fire', r, c }) : null;
+    const help = h('p', { class: 'muted small bs-help' }, 'Попали? Стреляйте ещё раз. Вокруг потопленного корабля клетки отмечаются сами.');
+    // Во время боя оба поля на одном экране: своё — маленькое сверху, поле соперника (куда стреляем) — крупно.
+    return h('div', { class: 'bs' },
+      setup
+        ? h('div', { class: 'bs-boards' }, board(me, 'Ваш флот'))
+        : h('div', { class: 'bs-boards battle' },
+          board(me, 'Ваш флот', null, 'mine'), help,
+          board(1 - me, `Флот: ${name(1 - me)}`, fire, 'enemy')),
+      setup && !st.ready[me] ? h('div', { class: 'row center' },
+        h('button', { class: 'btn', onclick: () => move({ type: 'shuffle' }) }, 'Перемешать'),
+        h('button', { class: 'btn primary', onclick: () => move({ type: 'ready' }) }, 'В бой!')) : null,
+      null);
+  },
+
+  words(s, move, view, ui = {}) {
+    const st = s.state, me = s.seat, V = st.values;
+    const name = (i) => s.players[i]?.name || 'соперник';
+    if (!view.draft || view.draft.moveNo !== st.moveNo) view.draft = { moveNo: st.moveNo, cells: [], sel: null, exch: null };
+    const d = view.draft;
+    const pend = st.pending;
+    const myTurn = canPlay(s) && !pend;
+    const rerender = () => view.rerender();
+    const tile = (l, cls = '') => letterTile(l, V[l], 'span', { class: cls });
+    const lastSet = new Set(st.last.map(([r, c]) => r + ',' + c));
+    // Куда отпустили фишку i: на свободную клетку — ставим (или переносим), на подставку — убираем с поля.
+    const dropOn = (t, i) => {
+      if (!t) return;
+      d.cells = d.cells.filter((x) => x.i !== i);
+      if (t.dataset.free != null) d.cells.push({ i, r: +t.dataset.r, c: +t.dataset.c });
+      d.sel = null;
+      rerender();
+    };
+
+    // Поле — картинка, поверх неё прозрачная сетка 15×15 под фишки.
+    const cells = [];
+    for (let r = 0; r < st.board.length; r++) {
+      for (let c = 0; c < st.board.length; c++) {
+        const fixed = st.board[r][c];
+        const p = pend?.tiles.find((t) => t.r === r && t.c === c);
+        const dr = d.cells.find((t) => t.r === r && t.c === c);
+        let content = null;
+        if (fixed) content = tile(fixed, lastSet.has(r + ',' + c) ? 'last' : '');
+        else if (p) content = tile(p.l, 'pending');
+        else if (dr) content = tile(st.rack[dr.i], 'draft');
+        const where = `${ROWS[r]}${c + 1}`;
+        const free = myTurn && !fixed && !p && !dr ? { 'data-free': '', 'data-r': r, 'data-c': c } : {};
+        if (dr && myTurn) {
+          cells.push(h('button', {
+            class: 'w-cell', 'aria-label': `Убрать фишку с ${where}`,
+            onclick: () => { d.cells = d.cells.filter((t) => t !== dr); rerender(); },
+            onpointerdown: (e) => dragTile(e, e.currentTarget, (t) => dropOn(t, dr.i)),
+          }, content));
+        } else if (myTurn && !fixed && !p && !dr && d.sel != null) {
+          cells.push(h('button', { class: 'w-cell target', ...free, 'aria-label': `Поставить ${st.rack[d.sel]} на ${where}`, onclick: () => { d.cells.push({ i: d.sel, r, c }); d.sel = null; rerender(); } }));
+        } else {
+          cells.push(h('span', { class: 'w-cell', ...free }, content));
+        }
+      }
+    }
+    const zoomBtn = h('button', { class: 'w-chip zoom-btn', 'aria-pressed': String(!!view.zoom), 'aria-label': view.zoom ? 'Уменьшить поле' : 'Увеличить поле', onclick: () => { view.zoom = !view.zoom; rerender(); } }, view.zoom ? '−' : '+');
+    const turnOn = st.winner == null && !pend;
+    // Игроки с очками — поверх верхней части картинки (там же всплывают стикеры).
+    const chips = [0, 1].map((i) => h('div', {
+      class: `player p${i}${turnOn && st.turn === i ? ' active' : ''}`, 'data-seat': i,
+    }, h('span', { class: 'pname' }, name(i)), h('span', { class: 'wins' }, st.scores[i])));
+
+    let rack = null, controls = null;
+    if (me >= 0 && st.rack) {
+      const pendUsed = pend && pend.seat === me ? new Set(pend.tiles.map((t) => t.i)) : new Set();
+      rack = h('div', { class: 'rack' }, st.rack.map((l, i) => {
+        const used = d.cells.some((t) => t.i === i) || pendUsed.has(i);
+        const selected = d.exch ? d.exch.has(i) : d.sel === i;
+        return letterTile(l, V[l], 'button', {
+          class: `big${selected ? ' selected' : ''}${used ? ' used' : ''}`,
+          disabled: used || !myTurn, 'aria-pressed': String(selected),
+          onpointerdown: (e) => { if (myTurn && !used && !d.exch) dragTile(e, e.currentTarget, (t) => dropOn(t, i)); },
+          onclick: () => {
+            if (d.exch) { d.exch.has(i) ? d.exch.delete(i) : d.exch.add(i); }
+            else d.sel = d.sel === i ? null : i;
+            rerender();
+          },
+        });
+      }));
+      if (myTurn && d.exch) {
+        controls = h('div', { class: 'w-controls' },
+          h('div', { class: 'row center' },
+            h('button', { class: 'btn primary', disabled: !d.exch.size, onclick: () => move({ type: 'exchange', tiles: [...d.exch] }) }, `Обменять (${d.exch.size})`)),
+          h('div', { class: 'row center' },
+            h('button', { class: 'btn compact danger', onclick: () => { d.exch = null; rerender(); } }, 'Отмена')));
+      } else if (myTurn) {
+        // главная кнопка — своим рядом, под ней маленькие
+        controls = h('div', { class: 'w-controls' },
+          h('div', { class: 'row center' }, h('button', {
+            class: 'btn primary', disabled: !d.cells.length,
+            onclick: async () => { if (await move({ type: 'place', tiles: d.cells })) { d.cells = []; d.sel = null; rerender(); } },
+          }, 'Сделать ход')),
+          h('div', { class: 'row center' },
+          d.cells.length ? h('button', { class: 'w-chip zoom-btn undo-btn', 'aria-label': 'Вернуть фишки', onclick: () => { d.cells = []; d.sel = null; rerender(); } }, '↩︎') : null,
+          h('button', { class: 'btn compact', disabled: !st.bag, onclick: () => { d.cells = []; d.sel = null; d.exch = new Set(); rerender(); } }, 'Обмен'),
+          h('button', { class: 'btn compact danger', onclick: () => { if (confirm('Пропустить ход?')) move({ type: 'pass' }); } }, 'Пас')));
+      }
+    }
+
+    let review = null;
+    if (pend) {
+      const judge = me >= 0 && me !== pend.seat;
+      review = h('div', { class: 'panel review' },
+        h('div', { class: 'review-words' }, pend.words.map((w) => h('span', { class: 'rw' }, w.text, h('b', {}, '+' + w.score)))),
+        pend.bonus ? h('p', { class: 'small' }, `Все 7 фишек: +${pend.bonus}`) : null,
+        h('p', {}, `Итого: `, h('b', {}, pend.score)),
+        judge ? h('div', { class: 'row center' },
+          h('button', { class: 'btn compact ok', onclick: () => move({ type: 'accept' }) }, 'Принять'),
+          h('button', { class: 'btn compact danger', onclick: () => move({ type: 'reject' }) }, 'Не слово')) : null);
+    }
+
+    const hint = myTurn && !d.exch
+      ? h('p', { class: 'muted small center' }, d.sel != null ? 'Нажмите на клетку поля' : 'Выберите букву, затем клетку')
+      : null;
+
+    const finalRacks = st.racks ? h('p', { class: 'muted small center' },
+      [0, 1].map((i) => `${name(i)}: ${st.racks[i].join(' ') || 'пусто'}`).join(', '), ' (очки за оставшиеся буквы вычтены)') : null;
+
+    // Вся картинка — это экран игры: сетка лежит на её поле, управление — на каменной стене внизу.
+    return h('div', { class: 'words' + (view.zoom ? ' zoomed' : '') },
+      h('div', { class: 'w-scroll' },
+        h('div', { class: 'w-board' },
+          h('div', { class: 'w-top' },
+            h('button', { class: 'w-chip', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
+            h('div', { class: 'w-players players' }, chips),
+            zoomBtn),
+          h('div', { class: 'w-grid' }, cells))),
+      h('div', { class: 'w-bottom' },
+        h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag' }, `в мешке ${st.bag}`)),
+        review, hint, rack, controls,
+        // чей ход — внизу, по центру, на плашке
+        h('div', { class: 'center' }, h('p', { class: 'status plate pl-status' + (ui.mine ? ' mine' : '') }, ui.status)),
+        ui.footer, finalRacks, ui.stickerBar,
+        st.log.length ? h('ol', { class: 'log small' }, st.log.map((l) => h('li', {}, l))) : null));
+  },
+};
+
+route();

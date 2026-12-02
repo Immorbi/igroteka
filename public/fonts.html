@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выбор шрифта</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marmelad&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Neucha&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabriela&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kelly+Slab&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Podkova:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Underdog&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bad+Script&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yeseva+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lobster&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prosto+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alice&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Didact+Gothic&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oranienbaum&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kurale:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Balsamiq+Sans:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pangolin:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 16px; }
+  .f { margin: 0 0 26px; }
+  .f h3 { margin: 0 0 4px; font: 500 13px system-ui; color: #8a7a6a; }
+  .f .t { font-size: 28px; margin: 0; font-weight: 700; }
+  .f p { margin: 2px 0 6px; }
+  .f .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .f .btn { font-family: inherit; }
+</style>
+</head>
+<body>
+<main class="wrap" id="list"></main>
+<script>
+  // Страница сравнения шрифтов: одни и те же надписи и кнопки, разный шрифт. Номер — чтобы выбрать.
+  const fonts = [
+    ['1', 'Nunito'],
+    ['2', 'Marmelad'],
+    ['3', 'Comfortaa'],
+    ['4', 'Montserrat Alternates'],
+    ['5', 'Neucha'],
+    ['6', 'Rubik'],
+    ['7', 'Unbounded'],
+    ['8', 'Onest'],
+    ['9', 'Exo 2'],
+    ['10', 'Philosopher'],
+    ['11', 'Gabriela'],
+    ['12', 'Kelly Slab'],
+    ['13', 'Podkova'],
+    ['14', 'Underdog'],
+    ['15', 'Caveat'],
+    ['16', 'Bad Script'],
+    ['17', 'Amatic SC'],
+    ['18', 'Yeseva One'],
+    ['19', 'Lobster'],
+    ['20', 'Prosto One'],
+    ['21', 'Alice'],
+    ['22', 'Andika'],
+    ['23', 'El Messiri'],
+    ['24', 'Jost'],
+    ['25', 'Manrope'],
+    ['26', 'Ubuntu'],
+    ['27', 'Fira Sans'],
+    ['28', 'Russo One'],
+    ['29', 'Didact Gothic'],
+    ['30', 'Oranienbaum'],
+    ['было', 'Kurale'],
+    ['было', 'Balsamiq Sans'],
+    ['было', 'Pangolin']
+  ];
+  document.getElementById('list').innerHTML = fonts.map(([n, f]) => `
+    <section class="f" style="font-family:'${f}'">
+      <h3>${n}. ${f}</h3>
+      <p class="t">Морской бой</p>
+      <p>Ваш ход, кораблей: 10. Попали? Стреляйте ещё раз!</p>
+      <div class="row"><button class="btn primary">Сделать ход</button></div>
+      <div class="row"><button class="btn">Обмен</button><button class="btn danger">Пас</button></div>
+    </section>`).join('');
+</script>
+</body>
+</html>
