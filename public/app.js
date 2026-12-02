@@ -180,8 +180,7 @@ const GAME_INFO = {
   },
   connect4: {
     desc: 'Бросайте фишки в колонки и выстройте четыре в ряд.',
-    art: () => h('div', { class: 'art art-c4' }, Array.from({ length: 12 }, (_, i) =>
-      h('span', { class: [8, 9, 10, 4, 5, 0].includes(i) ? (i % 2 ? 'p1' : 'p0') : '' }))),
+    art: () => h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Поле «Четыре в ряд» на траве', style: 'background-image:url(ui/art-connect4.webp)' }),
   },
   battleship: {
     desc: 'Флот на поле 10×10. Найдите и потопите все корабли соперника.',
@@ -202,8 +201,9 @@ api('GET', '/api/info').then((i) => { lanBase = i.urls[0] || null; }).catch(() =
 
 function route() {
   if (es) { es.close(); es = null; }
+  document.body.classList.remove('game-over');
   currentView = null;
-  document.body.classList.remove('theme-words', 'theme-ttt');
+  document.body.classList.remove('theme-words', 'theme-ttt', 'theme-c4', 'theme-bs');
   const code = new URLSearchParams(location.search).get('room');
   if (code) openRoom(code.toUpperCase()); else showLobby();
 }
@@ -342,6 +342,8 @@ function renderRoom(view, s) {
   const st = s.state;
   document.body.classList.toggle('theme-words', s.game === 'words');
   document.body.classList.toggle('theme-ttt', s.game === 'tictactoe');
+  document.body.classList.toggle('theme-c4', s.game === 'connect4');
+  document.body.classList.toggle('theme-bs', s.game === 'battleship');
   const turnActive = st && st.winner == null && !(s.game === 'battleship' && st.phase === 'setup');
 
   const players = [0, 1].map((i) => {
@@ -371,8 +373,23 @@ function renderRoom(view, s) {
         onclick: () => { view.stickersOpen = false; view.rerender(); act('sticker', { sticker: id }); },
       }, stickerEl(id)))) : null) : null;
 
+  // Конец партии — большая плашка на весь экран, игра под ней становится серой.
+  // Нажатие мимо плашки прячет её, чтобы посмотреть поле; новая партия начинается снова без неё.
+  const gameKey = st ? `${s.score.join(':')}:${st.winner}` : '';
+  if (view.winKey !== gameKey) { view.winKey = gameKey; view.winHidden = false; }
+  const winOverlay = st && st.winner != null && !view.winHidden ? h('div', {
+    class: 'win-overlay', role: 'dialog', 'aria-label': 'Партия окончена',
+    onclick: (e) => { if (e.target === e.currentTarget) { view.winHidden = true; view.rerender(); } },
+  },
+    h('div', { class: 'win-card' },
+      h('p', { class: 'plate pl-win' }, st.winner === 'draw' ? 'Ничья!' : st.winner === s.seat ? 'Победа!' : `Победил ${s.players[st.winner]?.name || 'соперник'}`),
+      h('p', { class: 'win-score plate pl-room' }, `Счёт ${s.score[0] ?? 0} : ${s.score[1] ?? 0}`),
+      footer,
+      h('button', { class: 'btn', onclick: () => go(location.pathname) }, 'Все игры'))) : null;
+  document.body.classList.toggle('game-over', !!winOverlay);
+
   if (s.game === 'words' && st) {
-    put(view.root, RENDER.words(s, move, view, { status: statusText(s), mine: canPlay(s) && !st.pending, footer, stickerBar }));
+    put(view.root, RENDER.words(s, move, view, { status: statusText(s), mine: canPlay(s) && !st.pending, footer: winOverlay ? null : footer, stickerBar }), winOverlay);
     return;
   }
   put(view.root, 
@@ -386,8 +403,9 @@ function renderRoom(view, s) {
     h('div', { class: 'board-wrap' }, st ? RENDER[s.game](s, move, view) : waiting(s)),
     // чей ход — под полем, по центру, на плашке
     h('div', { class: 'center' }, h('p', { class: 'status plate pl-status' + (canPlay(s) && !(st && st.pending) ? ' mine' : '') }, statusText(s))),
-    footer,
+    winOverlay ? null : footer,
     h('p', { class: 'offline-note' }, 'Связь потеряна, переподключаемся…'),
+    winOverlay,
   );
 }
 
@@ -402,6 +420,29 @@ function waiting(s) {
 
 /* ---------- отрисовка игр ---------- */
 const LETTERS_BS = 'АБВГДЕЖЗИК';
+// Корабли на поле: связные куски клеток нужных видов (корабли не касаются друг друга).
+function shipsOf(grid, kinds) {
+  const n = grid.length, seen = new Set(), out = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (seen.has(r * n + c) || !kinds.includes(grid[r][c])) continue;
+    const part = [], stack = [[r, c]];
+    seen.add(r * n + c);
+    while (stack.length) {
+      const [y, x] = stack.pop();
+      part.push([y, x]);
+      for (const [dy, dx] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ny = y + dy, nx = x + dx;
+        if (ny >= 0 && nx >= 0 && ny < n && nx < n && !seen.has(ny * n + nx) && kinds.includes(grid[ny][nx])) {
+          seen.add(ny * n + nx); stack.push([ny, nx]);
+        }
+      }
+    }
+    const rows = part.map((p) => p[0]), cols = part.map((p) => p[1]);
+    const v = Math.min(...rows) !== Math.max(...rows);
+    out.push({ r: Math.min(...rows), c: Math.min(...cols), len: part.length, v, sunk: part.every(([y, x]) => grid[y][x] === 'sunk') });
+  }
+  return out;
+}
 
 const RENDER = {
   tictactoe(s, move) {
@@ -446,30 +487,37 @@ const RENDER = {
           const last = st.last && st.last.board === i && st.last.r === r && st.last.c === c;
           const cls = `bs-cell ${v || ''}${last ? ' last' : ''}`;
           const label = `${LETTERS_BS[c]}${r + 1}`;
+          const style = `grid-area:${r + 1}/${c + 1}`; // у каждой клетки своё место — корабли ложатся поверх
           cells.push(onFire && !v
-            ? h('button', { class: cls, 'aria-label': 'Выстрел ' + label, onclick: () => onFire(r, c) })
-            : h('span', { class: cls }));
+            ? h('button', { class: cls, style, 'aria-label': 'Выстрел ' + label, onclick: () => onFire(r, c) })
+            : h('span', { class: cls, style }));
         });
       });
+      // Корабли — картинками поверх клеток: свои целиком, у соперника — только потопленные.
+      for (const sh of shipsOf(b.grid, i === me ? ['ship', 'hit', 'sunk'] : ['sunk'])) {
+        const area = sh.v ? `${sh.r + 1}/${sh.c + 1}/span ${sh.len}/span 1` : `${sh.r + 1}/${sh.c + 1}/span 1/span ${sh.len}`;
+        cells.push(h('span', { class: `bs-ship${sh.v ? ' v' : ''}${sh.sunk ? ' sunk' : ''}`, style: `grid-area:${area};--len:${sh.len}`, 'aria-hidden': 'true' },
+          h('i', { style: `background-image:url(ui/bs-ship${Math.min(sh.len, 4)}.webp)` })));
+      }
       return h('div', { class: 'bs-board ' + cls },
-        h('div', { class: 'bs-title' }, title, h('span', { class: 'muted' }, `, кораблей: ${b.left}`)),
+        h('div', { class: 'center' }, h('p', { class: 'bs-title plate pl-small' }, `${title}: ${b.left}`)),
         h('div', { class: 'bs-frame' }, h('div', { class: 'bs-grid' + (onFire ? ' armed' : '') }, cells)));
     };
 
     if (me < 0) return h('div', { class: 'bs-boards' }, board(0, name(0)), board(1, name(1)));
     const setup = st.phase === 'setup';
     const fire = canPlay(s) && !setup ? (r, c) => move({ type: 'fire', r, c }) : null;
-    const help = h('p', { class: 'muted small bs-help' }, 'Попали? Стреляйте ещё раз. Вокруг потопленного корабля клетки отмечаются сами.');
     // Во время боя оба поля на одном экране: своё — маленькое сверху, поле соперника (куда стреляем) — крупно.
     return h('div', { class: 'bs' },
       setup
         ? h('div', { class: 'bs-boards' }, board(me, 'Ваш флот'))
         : h('div', { class: 'bs-boards battle' },
-          board(me, 'Ваш флот', null, 'mine'), help,
-          board(1 - me, `Флот: ${name(1 - me)}`, fire, 'enemy')),
-      setup && !st.ready[me] ? h('div', { class: 'row center' },
+          board(me, 'Ваш флот', null, 'mine'),
+          board(1 - me, 'Флот соперника', fire, 'enemy')),
+      // расстановка: две маленькие кнопки рядом, подсказка — в плашке «чей ход» внизу
+      setup && !st.ready[me] ? h('div', { class: 'row center bs-setup' },
         h('button', { class: 'btn', onclick: () => move({ type: 'shuffle' }) }, 'Перемешать'),
-        h('button', { class: 'btn primary', onclick: () => move({ type: 'ready' }) }, 'В бой!')) : null,
+        h('button', { class: 'btn compact ok', onclick: () => move({ type: 'ready' }) }, 'В бой!')) : null,
       null);
   },
 
@@ -575,7 +623,7 @@ const RENDER = {
     }
 
     const hint = myTurn && !d.exch
-      ? h('p', { class: 'muted small center' }, d.sel != null ? 'Нажмите на клетку поля' : 'Выберите букву, затем клетку')
+      ? h('div', { class: 'center' }, h('p', { class: 'plate pl-small w-hint' }, d.sel != null ? 'Нажмите на клетку поля' : 'Выберите букву, затем клетку'))
       : null;
 
     const finalRacks = st.racks ? h('p', { class: 'muted small center' },
@@ -591,12 +639,12 @@ const RENDER = {
             zoomBtn),
           h('div', { class: 'w-grid' }, cells))),
       h('div', { class: 'w-bottom' },
-        h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag' }, `в мешке ${st.bag}`)),
+        h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag plate pl-room' }, `В мешке: ${st.bag}`)),
         review, hint, rack, controls,
         // чей ход — внизу, по центру, на плашке
         h('div', { class: 'center' }, h('p', { class: 'status plate pl-status' + (ui.mine ? ' mine' : '') }, ui.status)),
         ui.footer, finalRacks, ui.stickerBar,
-        st.log.length ? h('ol', { class: 'log small' }, st.log.map((l) => h('li', {}, l))) : null));
+        st.log.length ? h('ol', { class: 'log small w-log' }, st.log.slice(-6).map((l) => h('li', {}, l))) : null));
   },
 };
 

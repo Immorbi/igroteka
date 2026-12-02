@@ -1,0 +1,10 @@
+# Сервер Игротеки на Render (бесплатный тариф): нужен, чтобы играть с другом по ссылке через интернет.
+# Подключение: render.com → New → Blueprint → выбрать репозиторий igroteka.
+services:
+  - type: web
+    name: igroteka
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev || true
+    startCommand: node server.js
+    healthCheckPath: /api/games

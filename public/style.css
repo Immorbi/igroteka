@@ -592,3 +592,60 @@ input, .input { -webkit-text-stroke: 0; }
 /* ряды кнопок «Словодела»: одинаковый зазор, ряды по центру друг под другом */
 .w-controls { display: grid; justify-items: center; row-gap: 2px; }
 .w-controls .row { justify-content: center; column-gap: 10px; flex-wrap: nowrap; }
+
+/* ===== морской бой: корабли, попадания и промахи картинками ===== */
+.bs-frame .bs-cell.ship, .bs-frame .bs-cell.hit, .bs-frame .bs-cell.sunk { background: transparent; box-shadow: none; }
+.bs-frame .bs-cell { position: relative; z-index: 2; }
+.bs-frame .bs-cell.miss::after, .bs-frame .bs-cell.hit::after, .bs-frame .bs-cell.sunk::after {
+  content: ''; position: absolute; inset: 12%; background: center / contain no-repeat; color: transparent;
+}
+.bs-frame .bs-cell.miss::after { background-image: url(ui/bs-miss.webp); inset: 16%; border-radius: 0; }
+.bs-frame .bs-cell.hit::after, .bs-frame .bs-cell.sunk::after { background-image: url(ui/bs-hit.webp); }
+.bs-ship { position: relative; z-index: 1; pointer-events: none; }
+.bs-ship i { position: absolute; inset: -38% -4%; background: center / contain no-repeat; } /* корабль выше клетки: соседние клетки — пустая вода */
+/* вертикальный корабль — та же картинка, повёрнутая на 90° */
+.bs-ship.v i { inset: auto; left: 50%; top: 50%; width: calc(var(--len) * 100%); aspect-ratio: var(--len) / 1.76; transform: translate(-50%, -50%) rotate(90deg); }
+.bs-ship.sunk i { filter: grayscale(.6) brightness(.85); }
+
+/* ===== конец партии: плашка на весь экран, под ней всё серое ===== */
+.win-overlay {
+  position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
+  background: rgba(70, 64, 72, .45); -webkit-backdrop-filter: grayscale(1) blur(1px); backdrop-filter: grayscale(1) blur(1px);
+  animation: win-in .25s ease-out;
+}
+.win-card { display: grid; justify-items: center; gap: 4px; animation: win-pop .35s cubic-bezier(.2, .9, .3, 1.3); }
+.plate.pl-win { --b: 64px; --img: url(ui/scroll.webp); --iw: 595; --ih: 156; --bt: 27; --bb: 146; --pl: 87; --pr: 498; font-size: 30px; }
+.win-card .footer { display: grid; justify-items: center; gap: 4px; margin: 0; }
+.win-card .footer .muted { color: #fff; }
+.win-score { margin-bottom: 4px; }
+@keyframes win-in { from { opacity: 0; } }
+@keyframes win-pop { from { transform: scale(.7); opacity: 0; } }
+/* фон любой игры — по размеру экрана целиком, углы с украшениями всегда видны */
+body.theme-words::before, body.theme-ttt::before { background-size: 100% 100% !important; }
+
+/* фоны «Четырёх в ряд» (трава) и морского боя (палуба) — во весь экран */
+body.theme-c4 { background: #2f5a24; }
+body.theme-bs { background: #d79a5e; }
+body.theme-c4::before, body.theme-bs::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: center / 100% 100% no-repeat;
+}
+body.theme-c4::before { background-image: url(bg-c4.webp); }
+body.theme-bs::before { background-image: url(bg-bs.webp); }
+body.theme-bs .bs-title { color: #2b1d12; }
+body.theme-bs .bs-help { color: #3a2a1c; }
+
+/* ===== весь текст — на плашках ===== */
+.plate.pl-small { --b: 30px; --img: url(ui/l-purple.webp); --iw: 723; --ih: 132; --bt: 20; --bb: 125; --pl: 74; --pr: 665; font-size: 14px; margin: 2px auto 4px; }
+.bs-boards.battle .mine .plate.pl-small { --b: 24px; font-size: 12px; }
+.bs-boards.battle .bs-board.mine { grid-column: 1 / -1; width: 52%; justify-self: center; }
+.bs-setup { gap: 10px; }
+.w-hint { margin: 4px auto; }
+.w-statusrow { justify-content: center; }
+.w-bag.plate { margin: 2px auto; }
+/* журнал ходов «Словодела» — в деревянной рамке, как уведомления */
+.w-log {
+  --k: .2; list-style-position: inside; padding: 4px 10px 8px; margin: 8px 0 0; color: #2b1d12;
+  border-style: solid; border-color: transparent;
+  border-width: calc(110px * var(--k)) calc(110px * var(--k)) calc(60px * var(--k)) calc(110px * var(--k));
+  border-image: url(ui/frame.webp) 120 260 60 270 fill / calc(120px * var(--k)) calc(260px * var(--k)) calc(60px * var(--k)) calc(270px * var(--k)) stretch;
+}
