@@ -1,6 +1,12 @@
 'use strict';
-// «Словодел» — составляйте слова на поле 15×15. Слова проверяет соперник (словаря нет).
+// «Словодел» — составляйте слова на поле 15×15. Каждое слово (и основное, и перпендикулярные)
+// проверяется по общему словарю games/dictionary.txt — одному для игрока и бота.
+const { createEngine, BLANK } = require('./words-engine');
+const { chooseMove, LEVELS } = require('./words-bot');
+const dictionary = require('./dictionary');
+
 const SIZE = 15, CENTER = 7, RACK = 7, ALL_TILES_BONUS = 15, MAX_IDLE = 4;
+const BLANKS = 0; // универсальных фишек в мешке (движок и правила их поддерживают; в наборе картинок фишек их нет)
 
 // буква: [сколько в мешке, очки]
 const LETTERS = {
@@ -10,6 +16,7 @@ const LETTERS = {
   Ш: [1, 10], Щ: [1, 10], Ъ: [1, 10], Ы: [2, 5], Ь: [2, 5], Э: [1, 10], Ю: [1, 10], Я: [2, 3],
 };
 const VALUES = Object.fromEntries(Object.entries(LETTERS).map(([l, [, v]]) => [l, v]));
+const TILE_VALUE = (l) => (l === BLANK ? 0 : VALUES[l]);
 
 // Раскладка поля по картинке: T — ×3 слово, D — ×2 слово, l — ×2 буква, L — ×3 буква, * — старт.
 const LAYOUT = [
@@ -39,10 +46,15 @@ function shuffle(a) {
   }
   return a;
 }
-const makeBag = () => shuffle(Object.entries(LETTERS).flatMap(([l, [n]]) => Array(n).fill(l)));
+const makeBag = () => shuffle(Object.entries(LETTERS).flatMap(([l, [n]]) => Array(n).fill(l)).concat(Array(BLANKS).fill(BLANK)));
 const draw = (bag, n) => bag.splice(0, Math.min(n, bag.length));
-const rackValue = (rack) => rack.reduce((sum, l) => sum + VALUES[l], 0);
+const rackValue = (rack) => rack.reduce((sum, l) => sum + TILE_VALUE(l), 0);
 const inside = (r, c) => r >= 0 && r < SIZE && c >= 0 && c < SIZE;
+// на поле строчная буква — универсальная фишка (0 очков)
+const cellValue = (ch) => (ch !== ch.toUpperCase() ? 0 : VALUES[ch]);
+
+let engine = null;
+const getEngine = () => engine || (engine = createEngine({ words: dictionary.RANK.keys(), values: VALUES, bonus: BONUS }));
 
 function finish(s, outSeat) {
   const left = s.racks.map(rackValue);
@@ -75,7 +87,12 @@ function evaluate(s, seat, raw) {
     if (!Number.isInteger(r) || !Number.isInteger(c) || !inside(r, c)) return { error: 'Фишка вне поля' };
     if (s.board[r][c] || usedCell.has(r * SIZE + c)) return { error: 'Клетка уже занята' };
     usedIdx.add(i); usedCell.add(r * SIZE + c);
-    tiles.push({ i, r, c, l: rack[i] });
+    if (rack[i] === BLANK) {
+      // универсальная фишка: буква задаётся ходом, на поле хранится строчной
+      const l = String(t.l || '').toUpperCase();
+      if (!Object.hasOwn(VALUES, l)) return { error: 'Выберите букву для универсальной фишки' };
+      tiles.push({ i, r, c, l: l.toLowerCase() });
+    } else tiles.push({ i, r, c, l: rack[i] });
   }
   const sameRow = tiles.every((t) => t.r === tiles[0].r);
   const sameCol = tiles.every((t) => t.c === tiles[0].c);
@@ -120,7 +137,7 @@ function evaluate(s, seat, raw) {
       const cells = [];
       while (inside(r, c) && at(r, c)) {
         const l = at(r, c);
-        let v = VALUES[l];
+        let v = cellValue(l);
         if (isNew(r, c)) {
           const b = BONUS[r][c];
           if (b === 'L2') v *= 2;
@@ -128,148 +145,109 @@ function evaluate(s, seat, raw) {
           if (b === 'W2') mult *= 2;
           if (b === 'W3') mult *= 3;
         }
-        text += l; sum += v; cells.push([r, c]);
+        text += l.toUpperCase(); sum += v; cells.push([r, c]);
         r += dr; c += dc;
       }
       if (text.length >= 2) words.push({ text, score: sum * mult, cells });
     }
   }
   if (!words.length) return { error: 'Нужно составить слово хотя бы из двух букв' };
+  const unknown = words.filter((w) => !dictionary.has(w.text)).map((w) => w.text);
+  if (unknown.length) return { error: `Нет в словаре: ${unknown.join(', ')}` };
   const bonus = tiles.length === RACK ? ALL_TILES_BONUS : 0;
   const score = words.reduce((a, w) => a + w.score, 0) + bonus;
   return { tiles, words, score, bonus };
 }
 
+function place(s, seat, p) {
+  for (const t of p.tiles) s.board[t.r][t.c] = t.l;
+  const used = new Set(p.tiles.map((t) => t.i));
+  s.racks[seat] = s.racks[seat].filter((_, i) => !used.has(i)).concat(draw(s.bag, used.size));
+  s.scores[seat] += p.score;
+  s.log.push(`${p.words.map((w) => w.text).join(', ')}: +${p.score}${p.bonus ? ' (все 7 фишек!)' : ''}`);
+  s.last = p.tiles.map((t) => [t.r, t.c]);
+  s.idle = 0;
+  s.turn = 1 - seat;
+  s.moveNo++;
+  if (!s.bag.length && !s.racks[seat].length) {
+    s.log.push('Фишки закончились, игра окончена');
+    finish(s, seat);
+  }
+}
+
+function exchange(s, seat, idxRaw) {
+  const idx = Array.isArray(idxRaw) ? [...new Set(idxRaw)] : [];
+  const rack = s.racks[seat];
+  if (!idx.length || idx.some((i) => !Number.isInteger(i) || i < 0 || i >= rack.length)) return 'Выберите фишки для обмена';
+  if (s.bag.length < idx.length) return 'В мешке не хватает фишек для обмена';
+  const out = idx.map((i) => rack[i]);
+  const keep = rack.filter((_, i) => !idx.includes(i));
+  s.racks[seat] = keep.concat(draw(s.bag, out.length));
+  s.bag.push(...out);
+  shuffle(s.bag);
+  return idle(s, seat, `Обмен ${out.length} фиш.`);
+}
+
 module.exports = {
   title: 'Словодел',
   players: 2,
-  init(start = 0) {
+  levels: LEVELS,
+  init(start = 0, opts = {}) {
     const bag = makeBag();
     return {
       board: Array.from({ length: SIZE }, () => Array(SIZE).fill(null)),
       racks: [draw(bag, RACK), draw(bag, RACK)],
       bag, scores: [0, 0], turn: start, winner: null,
       pending: null, idle: 0, moveNo: 0, log: [], last: [],
+      level: LEVELS.includes(opts.level) ? opts.level : 'medium',
     };
   },
   move(s, seat, m) {
     if (s.winner != null) return 'Игра окончена';
-
-    if (m.type === 'accept' || m.type === 'reject') {
-      const p = s.pending;
-      if (!p) return 'Нечего проверять';
-      if (seat === p.seat) return 'Своё слово проверяет соперник';
-      s.pending = null;
-      if (m.type === 'reject') return idle(s, p.seat, `Слово «${p.words[0].text}» не принято`);
-      const rack = s.racks[p.seat];
-      for (const t of p.tiles) s.board[t.r][t.c] = t.l;
-      const used = new Set(p.tiles.map((t) => t.i));
-      s.racks[p.seat] = rack.filter((_, i) => !used.has(i)).concat(draw(s.bag, used.size));
-      s.scores[p.seat] += p.score;
-      s.log.push(`${p.words.map((w) => w.text).join(', ')}: +${p.score}${p.bonus ? ' (все 7 фишек!)' : ''}`);
-      s.last = p.tiles.map((t) => [t.r, t.c]);
-      s.idle = 0;
-      s.turn = 1 - p.seat;
-      s.moveNo++;
-      if (!s.bag.length && !s.racks[p.seat].length) {
-        s.log.push('Фишки закончились, игра окончена');
-        finish(s, p.seat);
-      }
-      return;
-    }
-
-    if (s.pending) return 'Ждём, пока соперник проверит слово';
     if (seat !== s.turn) return 'Сейчас не ваш ход';
-
     if (m.type === 'pass') return idle(s, seat, 'Пас');
-
-    if (m.type === 'exchange') {
-      const idx = Array.isArray(m.tiles) ? [...new Set(m.tiles)] : [];
-      const rack = s.racks[seat];
-      if (!idx.length || idx.some((i) => !Number.isInteger(i) || i < 0 || i >= rack.length)) return 'Выберите фишки для обмена';
-      if (s.bag.length < idx.length) return 'В мешке не хватает фишек для обмена';
-      const out = idx.map((i) => rack[i]);
-      const keep = rack.filter((_, i) => !idx.includes(i));
-      s.racks[seat] = keep.concat(draw(s.bag, out.length));
-      s.bag.push(...out);
-      shuffle(s.bag);
-      return idle(s, seat, `Обмен ${out.length} фиш.`);
-    }
-
+    if (m.type === 'exchange') return exchange(s, seat, m.tiles);
     if (m.type === 'place') {
       const res = evaluate(s, seat, m.tiles);
       if (res.error) return res.error;
-      s.pending = { seat, ...res };
-      return;
+      return place(s, seat, res);
     }
     return 'Неизвестный ход';
   },
   view(s, seat) {
     const over = s.winner != null;
     return {
-      board: s.board, bonus: BONUS, values: VALUES, center: CENTER,
+      board: s.board, bonus: BONUS, values: { ...VALUES, [BLANK]: 0 }, center: CENTER,
       rack: seat >= 0 ? s.racks[seat] : null,
       racks: over ? s.racks : null,
       rackCounts: s.racks.map((r) => r.length),
       bag: s.bag.length, scores: s.scores, turn: s.turn, winner: s.winner,
-      pending: s.pending, idle: s.idle, moveNo: s.moveNo, log: s.log.slice(-6), last: s.last,
+      pending: null, idle: s.idle, moveNo: s.moveNo, log: s.log.slice(-6), last: s.last, level: s.level,
     };
   },
-  // Бот: принимает слова соперника на доверие, сам ищет слова по словарю.
+  // Бот: ищет все допустимые ходы движком и выбирает по своему уровню.
   bot(s, seat) {
-    if (s.winner != null) return null;
-    if (s.pending) return s.pending.seat !== seat ? { type: 'accept' } : null;
-    if (s.turn !== seat) return null;
-    const best = findBest(s, seat);
-    if (best) return { type: 'place', tiles: best.tiles.map(({ i, r, c }) => ({ i, r, c })) };
+    if (s.winner != null || s.turn !== seat) return null;
     const rack = s.racks[seat];
-    const n = Math.min(rack.length, s.bag.length);
-    if (n > 0) return { type: 'exchange', tiles: [...Array(n).keys()] };
+    // невидимые боту фишки: всё, кроме поля и его руки (руку соперника он не подсматривает)
+    const unseen = makeFullSet();
+    const take = (l) => { const k = unseen.indexOf(l); if (k >= 0) unseen.splice(k, 1); };
+    for (const row of s.board) for (const v of row) if (v) take(v === v.toUpperCase() ? v : BLANK);
+    rack.forEach(take);
+    const choice = chooseMove({
+      engine: getEngine(), rank: dictionary.rank, values: VALUES, bonus: BONUS,
+      board: s.board, rack, bagCount: s.bag.length, unseen, level: s.level,
+    });
+    if (choice.type === 'place') return { type: 'place', tiles: getEngine().toRackTiles(choice.move, rack) };
+    if (choice.type === 'exchange') return { type: 'exchange', tiles: choice.idx };
     return { type: 'pass' };
   },
   _evaluate: evaluate,
-  _findBest: (s, seat) => findBest(s, seat),
+  _engine: getEngine,
+  _BONUS: BONUS,
+  _VALUES: VALUES,
 };
 
-function findBest(s, seat) {
-  const { LIST, SET } = require('./dictionary');
-  const rack = s.racks[seat];
-  const have = {};
-  for (const l of rack) have[l] = (have[l] || 0) + 1;
-  const boardEmpty = s.board.every((row) => row.every((v) => !v));
-  const found = [];
-  for (const word of LIST) {
-    if (word.length < 2 || word.length > SIZE) continue;
-    // Сколько букв слова не найдётся в руке — их придётся брать с поля.
-    const tmp = { ...have };
-    let missing = 0;
-    for (const l of word) { if (tmp[l] > 0) tmp[l]--; else missing++; }
-    if (boardEmpty ? missing > 0 : missing >= word.length) continue;
-    for (const [dr, dc] of [[0, 1], [1, 0]]) {
-      for (let r0 = 0; r0 + dr * (word.length - 1) < SIZE; r0++) {
-        for (let c0 = 0; c0 + dc * (word.length - 1) < SIZE; c0++) {
-          const used = new Set();
-          const tiles = [];
-          let ok = true;
-          for (let k = 0; k < word.length && ok; k++) {
-            const r = r0 + dr * k, c = c0 + dc * k;
-            const b = s.board[r][c];
-            if (b) { if (b !== word[k]) ok = false; continue; }
-            const i = rack.findIndex((l, idx) => l === word[k] && !used.has(idx));
-            if (i < 0) { ok = false; break; }
-            used.add(i);
-            tiles.push({ i, r, c });
-          }
-          if (!ok || !tiles.length) continue;
-          const res = evaluate(s, seat, tiles);
-          if (res.error || !res.words.every((w) => SET.has(w.text))) continue;
-          found.push(res);
-        }
-      }
-    }
-  }
-  if (!found.length) return null;
-  found.sort((a, b) => b.score - a.score);
-  // Немного случайности среди лучших ходов, чтобы бот не был машиной для очков.
-  return found[Math.floor(Math.random() * Math.min(3, found.length))];
+function makeFullSet() {
+  return Object.entries(LETTERS).flatMap(([l, [n]]) => Array(n).fill(l)).concat(Array(BLANKS).fill(BLANK));
 }

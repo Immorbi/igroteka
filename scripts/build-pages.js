@@ -21,7 +21,10 @@ const defs = files.map((name) => {
   return `${JSON.stringify(name)}: function (module, exports, require) {\n${src}\n}`;
 }).join(',\n');
 
+const dictText = fs.readFileSync(path.join(ROOT, 'games', 'dictionary.txt'), 'utf8');
 const bundle = `// Собрано scripts/build-pages.js — не редактировать вручную.
+// Словарь: OpenCorpora (CC BY-SA 3.0) + FrequencyWords (CC BY-SA 4.0), см. games/DICTIONARY-LICENSE.md
+self.IGROTEKA_DICT = ${JSON.stringify(dictText)};
 (function () {
   var defs = {
 ${defs}
@@ -35,14 +38,14 @@ ${defs}
     defs[name](module, module.exports, function (req) { return load(dir + req.replace(/^\\.\\//, '').replace(/\\.js$/, '')); });
     return module.exports;
   }
-  window.IgrotekaCore = load('core');
-  window.IGROTEKA_GAMES = {
+  self.IgrotekaCore = load('core');
+  self.IGROTEKA_GAMES = {
     tictactoe: load('games/tictactoe'),
     connect4: load('games/connect4'),
     battleship: load('games/battleship'),
     words: load('games/words'),
   };
-  window.IGROTEKA_STATIC = true;
+  self.IGROTEKA_STATIC = true;
 })();
 `;
 fs.writeFileSync(path.join(OUT, 'bundle.js'), bundle);
@@ -52,5 +55,6 @@ const html = fs.readFileSync(indexFile, 'utf8').replace('<script src="app.js"></
 if (!html.includes('bundle.js')) throw new Error('В index.html не нашлось <script src="app.js">');
 fs.writeFileSync(indexFile, html);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages не должен пропускать файлы как Jekyll
+fs.copyFileSync(path.join(ROOT, 'games', 'DICTIONARY-LICENSE.md'), path.join(OUT, 'DICTIONARY-LICENSE.md')); // лицензия словаря рядом с ним
 
 console.log('Готово: dist/ — версия для GitHub Pages');

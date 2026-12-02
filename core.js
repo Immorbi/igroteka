@@ -76,13 +76,19 @@
 
     function scheduleBot(room) {
       if (room.bot == null || !room.state || room.botTimer || !botHasWork(room.state, room.bot)) return;
-      room.botTimer = setTimeout(() => {
-        room.botTimer = null;
+      room.botTimer = setTimeout(async () => {
         const g = games[room.game];
-        const m = g.bot(room.state, room.bot);
+        const state = room.state;
+        const moveNo = state.moveNo;
+        // в браузере тяжёлый поиск идёт в Web Worker (botAsync), чтобы не подвисал интерфейс
+        let m;
+        try { m = g.botAsync ? await g.botAsync(state, room.bot) : g.bot(state, room.bot); }
+        catch (e) { console.error('Бот не смог походить:', e); m = null; }
+        room.botTimer = null;
+        if (room.state !== state || state.moveNo !== moveNo) return scheduleBot(room); // пока думал, партия сменилась
         if (!m) return;
-        const wasOver = room.state.winner != null;
-        const err = g.move(room.state, room.bot, m);
+        const wasOver = state.winner != null;
+        const err = g.move(state, room.bot, m);
         if (err) { console.error('Бот ошибся:', err, m); return; }
         afterChange(room, wasOver);
       }, 600 + Math.random() * 700);
@@ -111,6 +117,7 @@
           id: newCode(), game: b.game, players: [], clients: new Set(), state: null,
           rematch: [], score: [], start: 0, scored: false, touched: Date.now(),
           chat: [], seq: 0, lastSticker: [], bot: null, botTimer: null,
+          level: typeof b.level === 'string' ? b.level : null, // уровень бота (для «Словодела»)
         };
         rooms.set(room.id, room);
         const token = addPlayer(room, b.name);
@@ -118,7 +125,7 @@
           room.players.push({ name: 'Бот', token: null, bot: true });
           room.score.push(0);
           room.bot = 1;
-          room.state = games[b.game].init(room.start);
+          room.state = games[b.game].init(room.start, { level: room.level });
           scheduleBot(room);
         }
         onChange();
@@ -139,7 +146,7 @@
       if (action === 'join') {
         if (room.players.length >= g.players) return fail(409, 'Комната уже заполнена');
         const token = addPlayer(room, b.name);
-        if (room.players.length === g.players && !room.state) room.state = g.init(room.start);
+        if (room.players.length === g.players && !room.state) room.state = g.init(room.start, { level: room.level });
         broadcast(room);
         return ok({ token });
       }
@@ -173,7 +180,7 @@
         if (room.bot != null && !room.rematch.includes(room.bot)) room.rematch.push(room.bot);
         if (room.rematch.length === g.players) {
           room.start = (room.start + 1) % g.players;
-          room.state = g.init(room.start);
+          room.state = g.init(room.start, { level: room.level });
           room.rematch = [];
           room.scored = false;
         }

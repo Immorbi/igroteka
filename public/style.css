@@ -649,3 +649,35 @@ body.theme-bs .bs-help { color: #3a2a1c; }
   border-width: calc(110px * var(--k)) calc(110px * var(--k)) calc(60px * var(--k)) calc(110px * var(--k));
   border-image: url(ui/frame.webp) 120 260 60 270 fill / calc(120px * var(--k)) calc(260px * var(--k)) calc(60px * var(--k)) calc(270px * var(--k)) stretch;
 }
+
+/* ===== поля в хорошем качестве (scripts/cut-hq-boards.py) ===== */
+/* «Словодел»: public/board.webp 1200×1313, линии сетки измерены по картинке */
+.w-board { aspect-ratio: 1200 / 1313; }
+.w-grid {
+  left: 14.667%; top: 14.433%; width: 72.667%; height: 69.954%;
+  grid-template-columns: 61.5fr 57.5fr 57.5fr 57.5fr 56fr 57fr 58fr 61fr 57fr 57fr 57fr 59fr 59fr 57fr 60fr;
+  grid-template-rows: 64.5fr 62fr 60.5fr 62.5fr 61.5fr 61.5fr 61fr 63fr 61fr 60.5fr 59fr 59.5fr 59.5fr 60.5fr 62fr;
+}
+/* морской бой: public/ui/bs-board.webp 1100×1203 */
+.bs-frame { aspect-ratio: 1100 / 1203; }
+.bs-frame .bs-grid {
+  left: 18.273%; top: 24.397%; width: 69.091%; height: 61.554%;
+  grid-template-columns: 77fr 77fr 75fr 75fr 76fr 77fr 76.5fr 73.5fr 77fr 76fr;
+  grid-template-rows: 77.5fr 76fr 73fr 75fr 72fr 72fr 73fr 74fr 74fr 74fr;
+}
+
+/* уровень бота в карточке «Словодела» */
+.level-row { justify-content: center; margin-bottom: -4px; }
+.level-btn { --b: 34px; font-size: 14px; }
+.btn.compact.level-btn { --img: url(ui/l-purple.webp); --iw: 723; --ih: 132; --bt: 20; --bb: 125; --pl: 74; --pr: 665; }
+
+/* память: приветствие, продолжить партию, статистика */
+.hello-row { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 0 0 14px; }
+.hello-row .plate { --b: 34px; font-size: 16px; margin: 0; }
+.hello-row .btn { margin-top: calc(var(--bt) * var(--k) * -1); }
+.recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; margin: 0 0 14px; }
+.recent > .plate { flex-basis: 100%; }
+.recent-btn { font-size: 14px; }
+.card .stats { --b: 26px; font-size: 13px; margin: 0 auto; }
+.btn.compact.recent-btn { --img: url(ui/l-purple.webp); --iw: 723; --ih: 132; --bt: 20; --bb: 125; --pl: 74; --pr: 665; --b: 34px; }
+.hello-row .btn { font-size: 13px; }

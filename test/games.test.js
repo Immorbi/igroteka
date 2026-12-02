@@ -42,33 +42,6 @@ test('морской бой: флот без касаний, потоплени�
   assert.equal(s.winner, 0);
 });
 
-test('Словодел: первое слово, проверка соперником, очки', () => {
-  const s = words.init(0);
-  s.racks[0] = ['К', 'О', 'Т', 'А', 'А', 'А', 'А'];
-  // не через центр
-  assert.match(words.move(s, 0, { type: 'place', tiles: [{ i: 0, r: 0, c: 0 }, { i: 1, r: 0, c: 1 }] }), /звезду/);
-  assert.equal(words.move(s, 0, { type: 'place', tiles: [{ i: 0, r: 7, c: 6 }, { i: 1, r: 7, c: 7 }, { i: 2, r: 7, c: 8 }] }), undefined);
-  assert.equal(s.pending.words[0].text, 'КОТ');
-  assert.equal(s.pending.score, 2 + 1 + 2); // старт без бонуса
-  assert.equal(words.move(s, 0, { type: 'accept' }), 'Своё слово проверяет соперник');
-  assert.equal(words.move(s, 1, { type: 'accept' }), undefined);
-  assert.equal(s.scores[0], 5);
-  assert.equal(s.board[7][7], 'О');
-  assert.equal(s.racks[0].length, 7);
-  assert.equal(s.turn, 1);
-  // второй ход должен примыкать и не иметь дыр
-  s.racks[1] = ['С', 'Н', 'А', 'А', 'А', 'А', 'А'];
-  assert.match(words.move(s, 1, { type: 'place', tiles: [{ i: 0, r: 0, c: 0 }, { i: 1, r: 0, c: 1 }] }), /примыкать/);
-  // СОН вертикально через О
-  assert.equal(words.move(s, 1, { type: 'place', tiles: [{ i: 0, r: 6, c: 7 }, { i: 1, r: 8, c: 7 }] }), undefined);
-  assert.equal(s.pending.words.map((w) => w.text).join(), 'СОН');
-  words.move(s, 0, { type: 'reject' });
-  assert.equal(s.scores[1], 0);
-  assert.equal(s.turn, 0);
-  // соперник не видит чужие буквы
-  assert.equal(words.view(s, 1).racks, null);
-});
-
 test('HTTP: комната, вход, ход, стикер', async () => {
   await new Promise((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;

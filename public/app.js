@@ -110,6 +110,21 @@ const localHub = STATIC ? (() => {
   try { hub.load(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch {}
   return hub;
 })() : null;
+
+// Бот «Словодела» в браузерной версии думает в Web Worker, чтобы не подвисал интерфейс.
+if (STATIC && window.Worker) {
+  let worker = null, seq = 0;
+  const waiting = new Map();
+  window.IGROTEKA_GAMES.words.botAsync = (state, seat) => new Promise((resolve) => {
+    if (!worker) {
+      worker = new Worker('words-worker.js');
+      worker.onmessage = (e) => { waiting.get(e.data.id)?.(e.data.move); waiting.delete(e.data.id); };
+    }
+    const id = ++seq;
+    waiting.set(id, resolve);
+    worker.postMessage({ id, state, seat });
+  });
+}
 const clone = (x) => JSON.parse(JSON.stringify(x)); // как будто пришло по сети: страница не меняет состояние игры напрямую
 
 async function api(method, url, data) {
@@ -220,7 +235,74 @@ async function copyLink(code) {
   catch { prompt('Скопируйте ссылку:', link); }
 }
 
+
+/* ---------- память: имя, статистика, свои партии (в этом браузере) ---------- */
+const readJSON = (k, def) => { try { return JSON.parse(store.get(k)) ?? def; } catch { return def; } };
+
+// Имя спрашиваем один раз; потом — приветствие и кнопка «Сменить».
+function nameBlock(nameInput) {
+  const name = (store.get('name') || '').trim();
+  if (!name || nameBlock.editing) {
+    const save = h('button', { class: 'btn compact ok', type: 'button', onclick: () => {
+      const v = nameInput.value.trim();
+      if (!v) { toast('Напишите, как вас зовут'); return; }
+      store.set('name', v); nameBlock.editing = false; route();
+    } }, 'Готово');
+    return h('section', { class: 'panel name-panel' }, h('label', { class: 'label', for: 'name' }, 'Как вас зовут'),
+      h('div', { class: 'row join-row' }, nameInput, save));
+  }
+  return h('div', { class: 'hello-row' },
+    h('p', { class: 'plate pl-small hello' }, `Привет, ${name}!`),
+    h('button', { class: 'btn compact', type: 'button', onclick: () => { nameBlock.editing = true; route(); } }, 'Сменить'));
+}
+
+function rememberRoom(code, game) {
+  const list = readJSON('recent', []).filter((r) => r.code !== code);
+  list.unshift({ code, game, at: Date.now() });
+  store.set('recent', JSON.stringify(list.slice(0, 8)));
+}
+
+// Незаконченные партии этого браузера — можно вернуться одним нажатием.
+function recentBlock(games) {
+  const titles = Object.fromEntries(games.map((g) => [g.id, g.title]));
+  const done = readJSON('finished', {});
+  const list = readJSON('recent', []).filter((r) => titles[r.game] && !done[r.code] && store.get('token:' + r.code)).slice(0, 3);
+  if (!list.length) return null;
+  return h('section', { class: 'recent' },
+    h('p', { class: 'plate pl-small' }, 'Продолжить партию'),
+    list.map((r) => h('button', { class: 'btn compact recent-btn', onclick: () => go('?room=' + r.code) }, titles[r.game])));
+}
+
+// Статистика по играм: сыграно, побед, ничьих — пишется, когда партия заканчивается.
+function recordResult(snap) {
+  const st = snap.state;
+  if (!st || st.winner == null || snap.seat < 0) return;
+  const key = `${snap.id}:${snap.score.join(':')}:${st.winner}`; // одна запись на каждую законченную партию
+  const seen = readJSON('counted', []);
+  if (seen.includes(key)) return;
+  store.set('counted', JSON.stringify(seen.concat(key).slice(-200)));
+  const stats = readJSON('stats', {});
+  const g = stats[snap.game] || (stats[snap.game] = { played: 0, won: 0, draw: 0 });
+  g.played++;
+  if (st.winner === 'draw') g.draw++;
+  else if (st.winner === snap.seat) g.won++;
+  store.set('stats', JSON.stringify(stats));
+  const done = readJSON('finished', {});
+  done[snap.id] = true;
+  store.set('finished', JSON.stringify(done));
+}
+
+function statsPlate(game) {
+  const g = readJSON('stats', {})[game];
+  if (!g || !g.played) return null;
+  return h('div', { class: 'center' }, h('p', { class: 'plate pl-small stats' },
+    `Сыграно ${g.played}, побед ${g.won}${g.draw ? `, ничьих ${g.draw}` : ''}`));
+}
+
 /* ---------- лобби ---------- */
+const LEVELS = ['easy', 'medium', 'hard', 'master'];
+const LEVEL_NAMES = { easy: 'лёгкий', medium: 'средний', hard: 'сложный', master: 'магистр' };
+const botLevel = () => (LEVELS.includes(store.get('level')) ? store.get('level') : 'medium');
 async function showLobby(err) {
   const nameInput = h('input', { class: 'input', placeholder: 'Например, Маша', maxlength: 20, value: store.get('name') || '', id: 'name' });
   nameInput.addEventListener('input', () => store.set('name', nameInput.value.trim()));
@@ -230,8 +312,9 @@ async function showLobby(err) {
   const create = async (id, btn, bot = false) => {
     btn.disabled = true;
     try {
-      const r = await api('POST', '/api/rooms', { game: id, name: nameInput.value, bot });
+      const r = await api('POST', '/api/rooms', { game: id, name: nameInput.value, bot, level: bot ? botLevel() : undefined });
       store.set('token:' + r.room, r.token);
+      rememberRoom(r.room, id);
       go('?room=' + r.room);
     } catch (e) { toast(e.message); btn.disabled = false; }
   };
@@ -241,14 +324,24 @@ async function showLobby(err) {
       h('h1', { class: 'plate pl-title pl-hero' }, 'Игротека'),
       h('p', { class: 'lead' }, 'Настольные игры на двоих. Позовите друга по ссылке или сыграйте с ботом.')),
     err ? h('p', { class: 'error' }, err) : null,
-    h('section', { class: 'panel name-panel' }, h('label', { class: 'label', for: 'name' }, 'Как вас зовут'), nameInput),
+    nameBlock(nameInput),
+    recentBlock(games),
     h('section', { class: 'cards' }, games.map((g) => {
       const info = GAME_INFO[g.id] || { desc: '', art: () => null };
       const friend = STATIC ? null : h('button', { class: 'btn friend' }, 'С другом');
       friend?.addEventListener('click', () => create(g.id, friend));
       const bot = h('button', { class: 'btn bot' }, 'С ботом');
+      // уровень бота «Словодела»: нажатие переключает лёгкий → средний → сложный → магистр
+      const levelBtn = g.id === 'words' ? h('button', { class: 'btn compact level-btn', type: 'button' }) : null;
+      const showLevel = () => { if (levelBtn) levelBtn.textContent = 'Бот: ' + LEVEL_NAMES[botLevel()]; };
+      levelBtn?.addEventListener('click', () => {
+        const next = LEVELS[(LEVELS.indexOf(botLevel()) + 1) % LEVELS.length];
+        store.set('level', next); showLevel();
+      });
+      showLevel();
       bot.addEventListener('click', () => create(g.id, bot, true));
-      return h('article', { class: 'card', 'data-game': g.id }, info.art(), h('h2', {}, g.title), h('p', {}, info.desc), h('div', { class: 'row' }, friend, bot));
+      return h('article', { class: 'card', 'data-game': g.id }, info.art(), h('h2', {}, g.title), h('p', {}, info.desc), statsPlate(g.id),
+        levelBtn ? h('div', { class: 'row level-row' }, levelBtn) : null, h('div', { class: 'row' }, friend, bot));
     })),
     STATIC ? h('p', { class: 'panel join muted' }, 'Здесь все игры с ботом. Чтобы играть с другом по ссылке, запустите Игротеку у себя: инструкция в README на GitHub.') : h('form', {
       class: 'panel join',
@@ -267,7 +360,17 @@ async function openRoom(code) {
   const tok = store.get('token:' + code);
   if (tok || info.players >= info.maxPlayers) return connect(code, tok);
 
-  const nameInput = h('input', { class: 'input', placeholder: 'Ваше имя', maxlength: 20, value: store.get('name') || '', id: 'jname' });
+  // имя уже спрашивали — входим сразу, без формы
+  const known = (store.get('name') || '').trim();
+  if (known) {
+    try {
+      const r = await api('POST', `/api/rooms/${code}/join`, { name: known });
+      store.set('token:' + code, r.token);
+      rememberRoom(code, info.game);
+      return connect(code, r.token);
+    } catch (err) { toast(err.message); }
+  }
+  const nameInput = h('input', { class: 'input', placeholder: 'Ваше имя', maxlength: 20, value: known, id: 'jname' });
   const btn = h('button', { class: 'btn primary' }, 'Присоединиться');
   put(app, h('form', {
     class: 'panel narrow',
@@ -278,6 +381,7 @@ async function openRoom(code) {
         store.set('name', nameInput.value.trim());
         const r = await api('POST', `/api/rooms/${code}/join`, { name: nameInput.value });
         store.set('token:' + code, r.token);
+        rememberRoom(code, info.game);
         connect(code, r.token);
       } catch (err) { toast(err.message); btn.disabled = false; }
     },
@@ -296,6 +400,11 @@ function connect(code, tok) {
   put(app, view.root);
   const onSnap = (snap) => {
     view.snap = snap;
+    recordResult(snap);
+    if (snap.state && snap.state.winner == null) {
+      const done = readJSON('finished', {});
+      if (done[snap.id]) { delete done[snap.id]; store.set('finished', JSON.stringify(done)); }
+    }
     renderRoom(view, snap);
     const fresh = view.seenChat == null ? [] : snap.chat.filter((m) => m.n > view.seenChat);
     view.seenChat = snap.chat.reduce((a, m) => Math.max(a, m.n), view.seenChat ?? 0);
