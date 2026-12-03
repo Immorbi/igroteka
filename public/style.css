@@ -276,6 +276,12 @@ button { font: inherit; color: inherit; }
   border-radius: 0 0 16px 16px; box-shadow: 0 3px 10px rgba(0, 0, 0, .45);
 }
 .w-zoom { display: flex; gap: 6px; }
+/* границы окна лупы: деревянная рамка, как у доски */
+.words.zoomed .w-stage {
+  margin: 4px 8px 0; border: 5px solid #7a5232; border-radius: 18px; overflow: hidden;
+  box-shadow: 0 0 0 2px #2b1d12, inset 0 0 0 2px #2b1d12, 0 6px 16px rgba(0, 0, 0, .5);
+}
+.words.zoomed .w-stage::after { border-radius: 13px; }
 .w-zoom .zoom-btn:disabled { opacity: 1; filter: grayscale(1); color: #8a8a8a; }
 .words.zoomed .w-stage::after {
   content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
