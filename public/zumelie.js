@@ -6,10 +6,11 @@
 (function () {
   const W = 1536, H = 2752;
   const D = 92;                          // диаметр шарика на дорожке
-  // Карты чередуются по уровням: 1-я — «восьмёрка», 2-я — «змейка». У каждой своё поле, дорожка и место лягушки.
+  // Карты идут по кругу: 1-я — «восьмёрка», 2-я — «змейка», 3-я — «мятная». У каждой своё поле, дорожка и место лягушки.
   const MAPS = [
     { field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 416 } },
     { field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 320 } },
+    { field: 'zm/field3.webp', path: 'zm/path3.json', frog: { x: 840, y: 1225, w: 320 } },
   ];
   let FROG = MAPS[0].frog;
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];

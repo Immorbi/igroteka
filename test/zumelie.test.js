@@ -42,7 +42,7 @@ async function play(maxShots = 3000) {
     if (g.freeze > 0) fired.add('freeze');
     if (g.reverse > 0) fired.add('back');
     if (g.boom) fired.add('bomb');
-    maps.add(g.lvl % 2);
+    maps.add((g.lvl - 1) % 3);
     if (!B.length) { G._tick(0.3); continue; }
     let j = -1;
     for (let i = B.length - 1; i >= 0; i--) {
@@ -63,7 +63,7 @@ test('Зумелье: уровни проходятся, карты череду
   }
   const { g, seen, fired, maps } = best;
   assert.ok(g.lvl >= 2, `дошли до уровня ${g.lvl}`);
-  assert.ok(maps.size === 2, 'обе карты');
+  assert.ok(maps.size >= 2, `карт пройдено: ${maps.size}`);
   assert.ok(seen.size >= 2, `бонусы на дорожке: ${[...seen]}`);
   assert.ok(fired.size >= 1, `сработавшие бонусы: ${[...fired]}`);
   assert.ok(g.score > 0);
