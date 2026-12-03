@@ -51,9 +51,17 @@ ${defs}
 fs.writeFileSync(path.join(OUT, 'bundle.js'), bundle);
 
 const indexFile = path.join(OUT, 'index.html');
-const html = fs.readFileSync(indexFile, 'utf8').replace('<script src="app.js"></script>', '<script src="bundle.js"></script>\n  <script src="app.js"></script>');
+// метка версии: браузер и GitHub Pages не отдадут старые файлы после обновления
+const ver = Date.now().toString(36);
+const html = fs.readFileSync(indexFile, 'utf8')
+  .replace('<script src="app.js"></script>', '<script src="bundle.js"></script>\n  <script src="app.js"></script>')
+  .replace(/(href="style\.css|src="(?:app|bundle|zumelie)\.js)"/g, `$1?v=${ver}"`);
 if (!html.includes('bundle.js')) throw new Error('В index.html не нашлось <script src="app.js">');
 fs.writeFileSync(indexFile, html);
+// фоновый поток «Словодела» тоже берёт свежие файлы
+const bump = (file, from, to) => { const f = path.join(OUT, file); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(from).join(to)); };
+bump('words-worker.js', "importScripts('bundle.js')", `importScripts('bundle.js?v=${ver}')`);
+bump('app.js', "'words-worker.js'", `'words-worker.js?v=${ver}'`);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages не должен пропускать файлы как Jekyll
 fs.copyFileSync(path.join(ROOT, 'games', 'DICTIONARY-LICENSE.md'), path.join(OUT, 'DICTIONARY-LICENSE.md')); // лицензия словаря рядом с ним
 
