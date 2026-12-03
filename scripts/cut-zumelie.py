@@ -42,6 +42,21 @@ lips = ys.max()                                      # ниже — губы
 yy, xx = np.mgrid[0:fa.shape[0], 0:fa.shape[1]]
 fa[((xx - bx) ** 2 + (yy - by) ** 2 < (br + 3) ** 2) & (yy <= lips), 3] = 0
 fa[: int(by - br - 2), :, 3] = 0                     # свечение над шариком
+# дорисовываем рот: где был шарик, между челюстями — розовое нёбо с тёмной кромкой сверху,
+# чтобы лягушка выглядела целой, даже когда шарика во рту нет
+pink = np.array([176, 98, 104]); ink = np.array([48, 32, 30])
+filled = np.zeros(fa.shape[:2], bool)
+for y in range(int(by - br), int(lips) + 1):
+    row = fa[y, :, 3] > 200
+    xl = [x for x in range(int(bx - br - 25), int(bx)) if row[x]]
+    xr = [x for x in range(int(bx) + 1, int(bx + br + 25)) if row[x]]
+    if not xl or not xr: continue
+    a0, a1 = max(xl) + 1, min(xr)
+    gap = ~row[a0:a1]
+    fa[y, a0:a1][gap, :3] = pink; fa[y, a0:a1][gap, 3] = 255
+    filled[y, a0:a1] |= gap
+top = filled & ~np.roll(filled, 3, axis=0)            # верхние 3 px залитого — тёмная кромка
+fa[top, :3] = ink
 frog = Image.fromarray(fa)
 box = frog.getchannel('A').getbbox()
 frog = frog.crop(box)

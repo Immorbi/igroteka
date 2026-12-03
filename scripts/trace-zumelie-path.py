@@ -1,26 +1,40 @@
 #!/usr/bin/env python3
 """Дорожка «Зумелья»: по опорным точкам (на глаз) находит середину коричневой дорожки на картинке поля,
 сглаживает и пишет public/zm/path.json — точки в пикселях картинки 1536×2752.
-Запуск: python3 scripts/trace-zumelie-path.py <поле.png> [превью.png]"""
+Запуск: python3 scripts/trace-zumelie-path.py <карта: 1|2> <поле.png> [превью.png]
+Карта 1 — «восьмёрка» (public/zm/path.json), карта 2 — «змейка» (public/zm/path2.json)."""
 import sys, json, math
 import numpy as np
 from PIL import Image, ImageDraw
 
-src = sys.argv[1]
+MAP = sys.argv[1]
+src = sys.argv[2]
 im = Image.open(src).convert('RGB')
+im = im.resize((1536, round(1536 * im.height / im.width)), Image.LANCZOS)  # мир — 1536 px шириной
 a = np.asarray(im).astype(int)
 mask = (a[..., 0] - a[..., 1] > 12) & (a[..., 0] - a[..., 2] > 18)  # коричневая дорожка, трава — зеленее
 H, W = mask.shape
-K = 1.07  # опорные точки сняты с картинки 1438 px шириной
 
-way = [(300, 590), (380, 660), (480, 700), (580, 690), (680, 610), (770, 505), (870, 440), (980, 430), (1090, 470),
-       (1170, 560), (1205, 680), (1180, 785)]
-cx, cy, R = 715, 1290, 470
-for deg in range(-60, -224, -14):  # верх круга влево, левая сторона вниз
-    t = math.radians(deg)
-    way.append((cx + R * math.cos(t), cy + R * math.sin(t)))
-way += [(270, 1760), (245, 1880), (265, 1990), (330, 2090), (440, 2150), (570, 2140), (680, 2075), (780, 1985),
-        (890, 1920), (1000, 1905), (1095, 1975), (1132, 2045)]
+if MAP == '1':
+    K = 1.07  # опорные точки сняты с картинки 1438 px шириной
+    way = [(300, 590), (380, 660), (480, 700), (580, 690), (680, 610), (770, 505), (870, 440), (980, 430), (1090, 470),
+           (1170, 560), (1205, 680), (1180, 785)]
+    cx, cy, R = 715, 1290, 470
+    for deg in range(-60, -224, -14):  # верх круга влево, левая сторона вниз
+        t = math.radians(deg)
+        way.append((cx + R * math.cos(t), cy + R * math.sin(t)))
+    way += [(270, 1760), (245, 1880), (265, 1990), (330, 2090), (440, 2150), (570, 2140), (680, 2075), (780, 1985),
+            (890, 1920), (1000, 1905), (1095, 1975), (1132, 2045)]
+    OUTFILE = 'public/zm/path.json'
+else:
+    K = 2.0  # опорные точки сняты с картинки 768 px шириной
+    way = [(165, 300), (210, 335), (270, 365), (340, 365), (410, 320), (470, 265), (540, 235), (610, 255), (650, 320),
+           (645, 395), (600, 445), (530, 470),
+           (430, 478), (320, 480), (220, 485), (150, 510), (120, 570), (140, 630), (200, 660),
+           (300, 672), (420, 675), (540, 680), (620, 700), (655, 760), (640, 830), (580, 868),
+           (480, 880), (360, 880), (240, 885), (150, 905), (110, 965), (120, 1050), (170, 1110), (250, 1150),
+           (340, 1150), (420, 1100), (480, 1050), (545, 1035), (600, 1090)]
+    OUTFILE = 'public/zm/path2.json'
 pts = [(x * K, y * K) for x, y in way]
 
 yy, xx = np.mgrid[0:H, 0:W]
@@ -55,10 +69,10 @@ for p, q in zip(curve, curve[1:]):
         p = p + (q - p) * t; d = np.linalg.norm(q - p); res.append(p); acc = 0
     acc += d
 out = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in res]
-json.dump({'w': W, 'h': H, 'step': 6, 'points': out}, open('public/zm/path.json', 'w'))
+json.dump({'w': W, 'h': H, 'step': 6, 'points': out}, open(OUTFILE, 'w'))
 print('точек', len(out), 'длина', len(out) * 6)
-if len(sys.argv) > 2:
+if len(sys.argv) > 3:
     d = ImageDraw.Draw(im)
     d.line([tuple(p) for p in out], fill=(255, 220, 0), width=8)
     for p in snapped: d.ellipse([p[0] - 10, p[1] - 10, p[0] + 10, p[1] + 10], outline=(255, 0, 0), width=4)
-    im.resize((W // 3, H // 3)).save(sys.argv[2])
+    im.resize((W // 3, H // 3)).save(sys.argv[3])

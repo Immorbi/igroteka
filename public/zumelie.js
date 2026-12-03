@@ -2,11 +2,16 @@
 // «Зумелье» — одиночная игра на рекорд: цепочка шариков катится по лесной дорожке от арки к магическому кругу,
 // лягушка в центре стреляет шариками. Три и больше одного цвета подряд исчезают. Дошли до круга — игра окончена.
 //
-// Мир — в пикселях картинки поля 1536×2752; дорожка — public/zm/path.json (scripts/trace-zumelie-path.py).
+// Мир — в пикселях картинки поля 1536×2752; дорожки — public/zm/path*.json (scripts/trace-zumelie-path.py).
 (function () {
   const W = 1536, H = 2752;
   const D = 92;                          // диаметр шарика на дорожке
-  const FROG = { x: 765, y: 1370, w: 520 };
+  // Карты чередуются по уровням: 1-я — «восьмёрка», 2-я — «змейка». У каждой своё поле, дорожка и место лягушки.
+  const MAPS = [
+    { field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 520 } },
+    { field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 400 } },
+  ];
+  let FROG = MAPS[0].frog;
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];
   const SHOT_SPEED = 2600;
   const BACK_SPEED = 900;                // откат половинки цепочки к шарику того же цвета
@@ -15,10 +20,10 @@
   const img = (src) => { const i = new Image(); i.src = src; return i; };
   const SPR = { frog: img('zm/frog.webp') };
   for (const c of COLORS) SPR[c] = img(`zm/ball-${c}.webp`);
-  let PATH = null;
+  let PATH = null;                       // дорожка текущей карты
   let MOUTH = { x: 0.5, y: 0, r: 0.08 }; // где на картинке лягушки рот (scripts/cut-zumelie.py), доли ширины
   const pathReady = Promise.all([
-    fetch('zm/path.json').then((r) => r.json()).then((p) => { PATH = p; }),
+    ...MAPS.map((m) => fetch(m.path).then((r) => r.json()).then((p) => { m.pathData = p; })),
     fetch('zm/frog-mouth.json').then((r) => r.json()).then((m) => { MOUTH = m; }).catch(() => {}),
   ]);
   // точка рта относительно центра лягушки (в повёрнутой системе: рот смотрит вверх)
@@ -49,7 +54,14 @@
       lvl: 1, score: 0, balls: [], toSpawn: 0, colors: 4, speed: 60, intro: true,
       shots: [], cur: null, next: null, aim: -Math.PI / 2, combo: 0, over: false, lost: false,
       cool: 0, banner: null, pops: [], sink: 0,
+      freeze: 0, reverse: 0, spawned: 0,
     };
+    // Бонусы: шарик со значком. Срабатывает, когда сам исчезает в тройке.
+    //   bomb   — взрывает шарики вокруг;
+    //   freeze — цепочка стоит 4 секунды;
+    //   back   — цепочка 2,5 секунды катится назад.
+    const POWERS = ['bomb', 'freeze', 'back'];
+    const POWER_NAMES = { bomb: 'Бабах!', freeze: 'Заморозка!', back: 'Назад!' };
     const hud = () => opts.onHud?.({ score: g.score, level: g.lvl });
 
     const pickColor = () => {
@@ -59,7 +71,11 @@
     };
     function newLevel(n) {
       const p = level(n);
-      Object.assign(g, { lvl: n, balls: [], toSpawn: p.count, colors: p.colors, speed: p.speed, intro: true, shots: [], combo: 0 });
+      const map = MAPS[(n - 1) % MAPS.length];
+      PATH = map.pathData; FROG = map.frog;
+      L = (PATH.points.length - 1) * PATH.step;
+      box.style.backgroundImage = `url(${map.field})`;
+      Object.assign(g, { lvl: n, balls: [], toSpawn: p.count, colors: p.colors, speed: p.speed, intro: true, shots: [], combo: 0, freeze: 0, reverse: 0, spawned: 0, boom: null });
       g.cur = COLORS[Math.floor(Math.random() * g.colors)];
       g.next = COLORS[Math.floor(Math.random() * g.colors)];
       g.banner = { text: `Уровень ${n}`, t: 1.6 };
@@ -71,8 +87,10 @@
       const c = lastSpawn && Math.random() < 0.38 ? lastSpawn : COLORS[Math.floor(Math.random() * g.colors)];
       lastSpawn = c;
       const s = g.balls.length ? g.balls[0].s - D : 0;
-      g.balls.unshift({ c, s, ds: s, fly: 0 });
-      g.toSpawn--;
+      // примерно каждый 18-й шарик — бонус (но не в самом начале цепочки)
+      const p = g.spawned > 6 && Math.random() < 0.055 ? POWERS[Math.floor(Math.random() * POWERS.length)] : null;
+      g.balls.unshift({ c, s, ds: s, fly: 0, p });
+      g.toSpawn--; g.spawned++;
     }
 
     const touching = (a, b) => b.s - a.s <= D + 0.5;
@@ -87,8 +105,11 @@
       while (b < B.length - 1 && B[b + 1].c === c && touching(B[b], B[b + 1])) b++;
       const n = b - a + 1;
       if (n < 3) return 0;
-      for (const ball of B.slice(a, b + 1)) { const p = at(ball.ds); g.pops.push({ x: p.x, y: p.y, c: ball.c, t: 0 }); }
+      const gone = B.slice(a, b + 1);
+      for (const ball of gone) { const p = at(ball.ds); g.pops.push({ x: p.x, y: p.y, c: ball.c, t: 0 }); }
+      const mid = (gone[0].s + gone[gone.length - 1].s) / 2;
       B.splice(a, n);
+      for (const ball of gone) if (ball.p) power(ball.p, mid);
       g.combo++;
       const pts = n * 10 * g.combo + (n > 3 ? (n - 3) * 20 : 0);
       g.score += pts;
@@ -96,6 +117,27 @@
       g.pops.push({ x: p.x, y: p.y - 60, text: g.combo > 1 ? `+${pts} ×${g.combo}` : `+${pts}`, t: 0 });
       hud();
       return n;
+    }
+
+    function power(kind, s0) {
+      const p = at(s0);
+      g.pops.push({ x: p.x, y: p.y - 130, text: POWER_NAMES[kind], t: 0, big: true });
+      if (kind === 'freeze') g.freeze = 4;
+      else if (kind === 'back') g.reverse = 2.5;
+      else if (kind === 'bomb') {
+        // всё в радиусе ~3 шариков по дорожке и рядом на поле
+        const R = D * 3.2;
+        const hit = g.balls.filter((b) => {
+          if (Math.abs(b.s - s0) < R) return true;
+          const q = at(b.ds);
+          return (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < R * R;
+        });
+        g.boom = { x: p.x, y: p.y, t: 0 };
+        for (const b of hit) { const q = at(b.ds); g.pops.push({ x: q.x, y: q.y, c: b.c, t: 0 }); }
+        g.balls = g.balls.filter((b) => !hit.includes(b));
+        g.score += hit.length * 10;
+        for (const b of hit) if (b.p && b.p !== 'bomb') power(b.p, s0);
+      }
     }
 
     function insert(shot, j) {
@@ -133,6 +175,15 @@
       if (g.intro && (head > L * 0.3 || (g.toSpawn === 0 && !B.length))) g.intro = false;
       let v = g.intro ? 520 : g.speed;
       if (!g.intro && head > L * 0.85) v *= 0.6; // у самого круга чуть медленнее — шанс спастись
+      if (g.freeze > 0) { g.freeze -= dt; v = 0; }
+      if (g.boom) { g.boom.t += dt; if (g.boom.t > 0.5) g.boom = null; }
+      if (g.reverse > 0) {
+        g.reverse -= dt;
+        // вся цепочка катится назад, медленнее к концу отката
+        const back = (120 + 200 * Math.min(1, g.reverse / 2.5)) * dt;
+        for (const b of B) b.s -= back;
+        v = 0;
+      }
       if (B.length) {
         B[0].s += v * dt;
         // толкает только задняя половина: шарики за разрывом стоят, пока их не догонят
@@ -194,6 +245,34 @@
       if (SPR[c].complete) ctx.drawImage(SPR[c], x - 0.47 * k, y - 0.47 * k, k, k);
       ctx.globalAlpha = 1;
     };
+    // значки бонусов поверх шарика: светлый кружок с тёмным рисунком
+    function icon(kind, x, y, a = 1) {
+      const r = D * 0.25;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(x, y);
+      ctx.fillStyle = '#F4DDAE'; ctx.strokeStyle = '#302824'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 5;
+      if (kind === 'bomb') {
+        ctx.fillStyle = '#302824';
+        ctx.beginPath(); ctx.arc(-2, 3, r * 0.55, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(4, -6); ctx.quadraticCurveTo(10, -16, 16, -12); ctx.stroke();
+        ctx.fillStyle = '#D97768'; ctx.beginPath(); ctx.arc(17, -13, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (kind === 'freeze') {
+        ctx.strokeStyle = '#4f86a3';
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate(Math.PI / 3);
+          ctx.beginPath(); ctx.moveTo(0, -r * 0.7); ctx.lineTo(0, r * 0.7); ctx.stroke();
+        }
+      } else if (kind === 'back') {
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.52, -Math.PI * 0.15, Math.PI * 1.25); ctx.stroke();
+        ctx.fillStyle = '#302824';
+        ctx.beginPath(); ctx.moveTo(r * 0.62, -r * 0.48); ctx.lineTo(r * 0.68, r * 0.08); ctx.lineTo(r * 0.12, -r * 0.2); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+
     function draw() {
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.clearRect(0, 0, W, H);
@@ -209,12 +288,27 @@
         if (b.ds < 0) continue;
         let { x, y } = at(b.ds);
         if (b.fly > 0) { x += (b.fx - x) * b.fly; y += (b.fy - y) * b.fly; }
-        ball(b.c, x, y, D, Math.min(1, b.ds / (D * 0.8)));
+        const a = Math.min(1, b.ds / (D * 0.8));
+        ball(b.c, x, y, D, a);
+        if (b.p) icon(b.p, x, y, a);
+        if (g.freeze > 0) { // иней на замороженных шариках
+          ctx.globalAlpha = 0.45 * a * Math.min(1, g.freeze);
+          ctx.fillStyle = '#e8f6ff';
+          ctx.beginPath(); ctx.arc(x, y, D * 0.44, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (g.boom) {
+        const k = g.boom.t / 0.5;
+        ctx.globalAlpha = 1 - k;
+        ctx.fillStyle = '#E8BC5E';
+        ctx.beginPath(); ctx.arc(g.boom.x, g.boom.y, D * (1 + k * 3.2), 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
       }
       for (const p of g.pops) {
         if (p.text) {
           ctx.globalAlpha = 1 - p.t;
-          ctx.font = '700 64px Marmelad, sans-serif';
+          ctx.font = `700 ${p.big ? 84 : 64}px Marmelad, sans-serif`;
           ctx.textAlign = 'center';
           ctx.lineWidth = 10; ctx.strokeStyle = '#302824'; ctx.fillStyle = '#F4DDAE';
           ctx.strokeText(p.text, p.x, p.y - p.t * 80); ctx.fillText(p.text, p.x, p.y - p.t * 80);
@@ -231,7 +325,7 @@
         ctx.translate(FROG.x, FROG.y);
         ctx.rotate(g.aim + Math.PI / 2);
         const m = mouthAt(fh);
-        if (!g.lost && g.cur) ball(g.cur, m.x, m.y, m.d);   // шарик во рту, губы прикрывают его снизу
+        ball(g.cur || COLORS[0], m.x, m.y, m.d);   // шарик во рту всегда, губы прикрывают его снизу
         ctx.drawImage(fr, -FROG.w / 2, -fh * 0.5, FROG.w, fh);
         if (!g.lost && g.next) ball(g.next, 0, fh * 0.08, m.d * 0.6); // на спине — следующий
         ctx.restore();
@@ -304,7 +398,6 @@
 
     pathReady.then(() => {
       if (stopped) return;
-      L = (PATH.points.length - 1) * PATH.step;
       resize();
       newLevel(1);
       raf = requestAnimationFrame(frame);
