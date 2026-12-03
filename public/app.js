@@ -187,6 +187,57 @@ function popSticker(seat, id) {
   setTimeout(() => el.remove(), 2800);
 }
 
+/* Окно с полем «Словодела»: помнит прокрутку между перерисовками, ловит щипок и Ctrl+колесо. */
+function boardScroller(view, setZoom, board) {
+  const el = h('div', { class: 'w-scroll' }, board);
+  el.addEventListener('scroll', () => { if (view.zoom) view.wpos = [el.scrollLeft, el.scrollTop]; }, { passive: true });
+  if (view.zoom) {
+    // элемент окажется в документе сразу после перерисовки — тогда и ставим прокрутку (до отрисовки кадра)
+    queueMicrotask(() => {
+      if (view.zoomFocus) {
+        const f = view.zoomFocus;
+        el.scrollLeft = f.x * el.scrollWidth - el.clientWidth / 2;
+        el.scrollTop = f.y * el.scrollHeight - el.clientHeight / 2;
+        view.zoomFocus = null;
+        view.wpos = [el.scrollLeft, el.scrollTop];
+      } else if (view.wpos) [el.scrollLeft, el.scrollTop] = view.wpos;
+    });
+  }
+  // точка экрана → доля картинки поля (куда навести лупу)
+  const focusAt = (x, y) => {
+    const r = board.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (x - r.left) / r.width)), y: Math.min(1, Math.max(0, (y - r.top) / r.height)) };
+  };
+  const pts = new Map();
+  let d0 = 0;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) d0 = dist();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size !== 2 || !d0) return;
+    const k = dist() / d0;
+    if (k > 1.25 && !view.zoom) {
+      const [a, b] = [...pts.values()];
+      d0 = 0; setZoom(true, focusAt((a.x + b.x) / 2, (a.y + b.y) / 2));
+    } else if (k < 0.8 && view.zoom) { d0 = 0; setZoom(false); }
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) d0 = 0; };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return; // щипок на тачпаде приходит как Ctrl+колесо
+    e.preventDefault();
+    if (e.deltaY < 0 && !view.zoom) setZoom(true, focusAt(e.clientX, e.clientY));
+    else if (e.deltaY > 0 && view.zoom) setZoom(false);
+  }, { passive: false });
+  return el;
+}
+
 /* ---------- описание игр для лобби ---------- */
 const GAME_INFO = {
   tictactoe: {
@@ -214,27 +265,24 @@ const app = document.getElementById('app');
    Вёрстка рассчитана на ширину DESIGN_W. На любом экране интерфейс равномерно увеличивается или уменьшается:
    лобби — по ширине, партия — так, чтобы целиком помещалась на экран и по ширине, и по высоте. */
 const DESIGN_W = 400;
-let fitKey = '', fitZ = 1;
+let fitKey = '';
 function fit(force) {
   const vw = document.documentElement.clientWidth, vh = window.innerHeight;
   const room = app.querySelector('.room');
-  const zoomedBoard = !!app.querySelector('.words.zoomed');
   const wide = !room && vw >= 900 && vw > vh * 1.15;
-  const key = [vw, vh, document.body.className, app.firstElementChild?.className, !!app.querySelector('.bs-boards.battle'), zoomedBoard, wide].join('|');
+  const key = [vw, vh, document.body.className, app.firstElementChild?.className, !!app.querySelector('.bs-boards.battle'), wide].join('|');
   if (!force && key === fitKey) return;
   fitKey = key;
   app.classList.toggle('wide', wide);
   let z = vw / (wide ? 880 : DESIGN_W);
-  if (room && !zoomedBoard) {
+  if (room) {
     app.style.setProperty('--z', 1);
     app.style.width = DESIGN_W + 'px';         // мерим ровно на расчётной ширине
     const natural = app.scrollHeight;          // высота партии без масштаба
     app.style.width = '';
     if (natural > 0) z = Math.min(z, vh / natural);
-  } else if (zoomedBoard) z = fitZ;            // в режиме лупы масштаб не трогаем
-  else z = Math.min(z, 1.6);
+  } else z = Math.min(z, 1.6);
   z = Math.max(0.6, Math.min(z, 2.4));
-  fitZ = z;
   app.style.setProperty('--z', z.toFixed(3));
 }
 let fitQueued = false;
@@ -708,7 +756,21 @@ const RENDER = {
         }
       }
     }
-    const zoomBtn = h('button', { class: 'w-chip zoom-btn', 'aria-pressed': String(!!view.zoom), 'aria-label': view.zoom ? 'Уменьшить поле' : 'Увеличить поле', onclick: () => { view.zoom = !view.zoom; rerender(); } }, view.zoom ? '−' : '+');
+    // Лупа: поле увеличивается внутри своего окна и двигается пальцем; остальной экран не смещается.
+    // Включается кнопкой «+», щипком двумя пальцами или Ctrl+колесо; при включении наводится на место игры.
+    const GRID = { x: 0.14667, y: 0.14433, w: 0.72667, h: 0.69954 }; // где сетка лежит на картинке поля
+    const cellFocus = (list) => {
+      const r = list.reduce((a, t) => a + t[0], 0) / list.length, c = list.reduce((a, t) => a + t[1], 0) / list.length;
+      return { x: GRID.x + GRID.w * (c + 0.5) / 15, y: GRID.y + GRID.h * (r + 0.5) / 15 };
+    };
+    const setZoom = (on, focus) => {
+      if (!!view.zoom === on) return;
+      view.zoom = on;
+      view.wpos = null;
+      view.zoomFocus = on ? focus || cellFocus(d.cells.length ? d.cells.map((t) => [t.r, t.c]) : st.last.length ? st.last : [[7, 7]]) : null;
+      rerender();
+    };
+    const zoomBtn = h('button', { class: 'w-chip zoom-btn', 'aria-pressed': String(!!view.zoom), 'aria-label': view.zoom ? 'Уменьшить поле' : 'Увеличить поле', onclick: () => setZoom(!view.zoom) }, view.zoom ? '−' : '+');
     const turnOn = st.winner == null && !pend;
     // Игроки с очками — поверх верхней части картинки (там же всплывают стикеры).
     const chips = [0, 1].map((i) => h('div', {
@@ -773,13 +835,12 @@ const RENDER = {
 
     // Вся картинка — это экран игры: сетка лежит на её поле, управление — на каменной стене внизу.
     return h('div', { class: 'words' + (view.zoom ? ' zoomed' : '') },
-      h('div', { class: 'w-scroll' },
-        h('div', { class: 'w-board' },
-          h('div', { class: 'w-top' },
-            h('button', { class: 'w-chip', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
-            h('div', { class: 'w-players players' }, chips),
-            zoomBtn),
-          h('div', { class: 'w-grid' }, cells))),
+      h('div', { class: 'w-stage' },
+        h('div', { class: 'w-top' },
+          h('button', { class: 'w-chip', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
+          h('div', { class: 'w-players players' }, chips),
+          zoomBtn),
+        boardScroller(view, setZoom, h('div', { class: 'w-board' }, h('div', { class: 'w-grid' }, cells)))),
       h('div', { class: 'w-bottom' },
         h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag plate pl-room' }, `В мешке: ${st.bag}`)),
         review, hint, rack, controls,

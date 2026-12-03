@@ -264,7 +264,16 @@ button { font: inherit; color: inherit; }
 .words { margin: 0 -16px; }
 .w-scroll { overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .w-board { position: relative; width: 100%; aspect-ratio: 940 / 1170; background: url(board.webp) top center / 100% 100% no-repeat; }
-.words.zoomed .w-board { width: 190%; }
+/* лупа: окно той же высоты, что и обычное поле; внутри поле крупнее и двигается пальцем */
+.w-stage { position: relative; }
+.w-scroll { touch-action: pan-x pan-y; scrollbar-width: none; }
+.w-scroll::-webkit-scrollbar { display: none; }
+.words.zoomed .w-scroll { aspect-ratio: 1200 / 1313; }
+.words.zoomed .w-board { width: 230%; }
+.words.zoomed .w-stage::after {
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  box-shadow: inset 0 0 14px 4px rgba(30, 18, 40, .55); /* края окна: видно, что поле продолжается */
+}
 /* клетки поля на картинке: x 142–801, y 277–946 из 940×1170 (прозрачный фон, без стены) */
 .w-grid {
   position: absolute; left: 15.106%; top: 23.675%; width: 70.106%; height: 57.179%;
@@ -282,14 +291,13 @@ button.w-cell { cursor: pointer; }
 }
 @keyframes cell-glow { from { background: rgba(255, 236, 150, .18); } to { background: rgba(255, 236, 150, .42); } }
 .w-cell .tile { width: 100%; height: 100%; font-size: 11px; border-width: 1px; }
-.words.zoomed .w-cell .tile { font-size: 21px; }
+.words.zoomed .w-cell .tile { font-size: 24px; }
 
 /* верх картинки: назад, игроки с очками, лупа */
 .w-top {
   position: absolute; top: 2.2%; left: 3%; right: 3%; z-index: 2;
   display: flex; align-items: center; gap: 6px;
 }
-.words.zoomed .w-top { position: sticky; left: 0; right: auto; width: calc(100vw / var(--z, 1)); max-width: 400px; padding: 0 3%; }
 .w-players { display: flex; gap: 6px; flex: 1; justify-content: center; min-width: 0; }
 .w-chip {
   display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 4px 10px;
