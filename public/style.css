@@ -707,3 +707,36 @@ body.theme-bs .bs-help { color: #3a2a1c; }
 .card .stats { --b: 26px; font-size: 13px; margin: 0 auto; }
 .btn.compact.recent-btn { --img: url(ui/l-purple.webp); --iw: 723; --ih: 132; --bt: 20; --bb: 125; --pl: 74; --pr: 665; --b: 34px; }
 .hello-row .btn { font-size: 13px; }
+
+/* ===== «Зумелье» ===== */
+body.theme-zm { background: #354B35; }
+.zm { margin: -8px -16px 0; }
+.zm-top { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px 6px 56px; min-height: 44px; }
+.zm-top .back-btn { position: absolute; left: 12px; top: 0; }
+.zm-field {
+  position: relative; margin: 0 8px; aspect-ratio: 1536 / 2752; border-radius: 16px; overflow: hidden;
+  background: url(zm/field.webp) center / 100% 100% no-repeat;
+  border: 4px solid #302824; box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
+}
+.zm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; cursor: crosshair; }
+.zm-help { margin: 8px 0 0; }
+.zm-help .pill { font-size: 13px; }
+
+/* ===== простые подписи и мелкие кнопки: пергаментная «таблетка» без украшений ===== */
+.pill-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 0 0 14px; }
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-height: 32px; padding: 3px 14px;
+  border: 2px solid #302824; border-radius: 999px; background: #F4DDAE; color: #2b1d12;
+  font: inherit; font-size: 15px; line-height: 1.1; white-space: nowrap; box-shadow: 0 2px 0 #302824;
+}
+.pill.lilac { background: #e2d2ef; }
+.pill small { font-size: .8em; opacity: .7; }
+.pill-btn { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s, box-shadow .12s; }
+.pill-btn:active { transform: translateY(2px); box-shadow: 0 0 0 #302824; }
+.pill-btn:focus-visible { outline: 3px solid #AA86C5; outline-offset: 2px; }
+.pill-label { background: transparent; border-color: transparent; box-shadow: none; color: inherit; padding-inline: 4px; }
+body.theme-words .pill-label, body.theme-zm .pill-label { color: #F4DDAE; }
+.w-info { margin: 4px 0 6px; }
+.w-info .pill { font-size: 14px; min-height: 30px; }
+.stats-row { margin: 2px 0 4px; }
+.stats-row .pill { font-size: 13px; min-height: 28px; }

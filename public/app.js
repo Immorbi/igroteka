@@ -310,9 +310,67 @@ function route() {
   if (es) { es.close(); es = null; }
   document.body.classList.remove('game-over');
   currentView = null;
-  document.body.classList.remove('theme-words', 'theme-ttt', 'theme-c4', 'theme-bs');
-  const code = new URLSearchParams(location.search).get('room');
-  if (code) openRoom(code.toUpperCase()); else showLobby();
+  document.body.classList.remove('theme-words', 'theme-ttt', 'theme-c4', 'theme-bs', 'theme-zm');
+  zmGame?.stop(); zmGame = null;
+  const q = new URLSearchParams(location.search);
+  const code = q.get('room');
+  if (q.get('play') === 'zumelie') showZumelie();
+  else if (code) openRoom(code.toUpperCase()); else showLobby();
+}
+
+/* ---------- «Зумелье»: одиночная игра на рекорд (сама игра — public/zumelie.js) ---------- */
+let zmGame = null;
+const zmBest = () => Number(store.get('zm-best')) || 0;
+function showZumelie() {
+  document.body.classList.add('theme-zm');
+  const scoreEl = h('span', { class: 'pill' }, 'Очки: 0');
+  const bestEl = h('span', { class: 'pill lilac' }, `Рекорд: ${zmBest()}`);
+  const field = h('div', { class: 'zm-field' });
+  const root = h('div', { class: 'room zm' },
+    h('div', { class: 'zm-top' },
+      h('button', { class: 'w-chip zoom-btn back-btn', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
+      scoreEl, bestEl),
+    field,
+    h('div', { class: 'pill-row zm-help' }, h('span', { class: 'pill lilac' }, 'Нажмите на лягушку, чтобы сменить шарик')));
+  put(app, root);
+
+  const end = (score, lvl) => {
+    const record = score > zmBest();
+    if (record) store.set('zm-best', String(score));
+    bestEl.textContent = `Рекорд: ${zmBest()}`;
+    const stats = readJSON('stats', {});
+    const z = stats.zumelie || (stats.zumelie = { played: 0, won: 0, draw: 0, best: 0 });
+    z.played++; z.best = Math.max(z.best || 0, score);
+    store.set('stats', JSON.stringify(stats));
+    root.append(h('div', { class: 'win-overlay', role: 'dialog', 'aria-label': 'Игра окончена' },
+      h('div', { class: 'win-card' },
+        h('h2', { class: 'plate pl-win' }, record ? 'Новый рекорд!' : 'Игра окончена'),
+        h('p', { class: 'plate pl-small win-score' }, `Очки: ${score}, уровень ${lvl}`),
+        h('div', { class: 'row center' },
+          h('button', { class: 'btn compact ok', onclick: run }, 'Ещё раз'),
+          h('button', { class: 'btn compact', onclick: () => go(location.pathname) }, 'Все игры')))));
+  };
+  function run() {
+    root.querySelector('.win-overlay')?.remove();
+    zmGame?.stop();
+    field.replaceChildren();
+    scoreEl.textContent = 'Очки: 0';
+    zmGame = self.Zumelie.start(field, {
+      onHud: ({ score }) => { scoreEl.textContent = `Очки: ${score}`; },
+      onEnd: ({ score, level }) => end(score, level),
+    });
+  }
+  run();
+}
+
+function zumelieCard() {
+  const best = zmBest();
+  return h('article', { class: 'card', 'data-game': 'zumelie' },
+    h('div', { class: 'art art-img', role: 'img', 'aria-label': 'Лягушка в центре лесной дорожки с цветными шариками', style: 'background-image:url(ui/art-zumelie.webp)' }),
+    h('h2', {}, 'Зумелье'),
+    h('p', {}, 'Одиночная игра на рекорд. Стреляйте шариками и собирайте три одного цвета, пока цепочка не докатилась до круга.'),
+    best ? h('div', { class: 'pill-row stats-row' }, h('span', { class: 'pill lilac' }, `Рекорд: ${best}`)) : null,
+    h('div', { class: 'row' }, h('button', { class: 'btn bot', onclick: () => go('?play=zumelie') }, 'Играть')));
 }
 function go(url) { history.pushState(null, '', url); route(); }
 window.addEventListener('popstate', route);
@@ -343,9 +401,9 @@ function nameBlock(nameInput) {
     return h('section', { class: 'panel name-panel' }, h('label', { class: 'label', for: 'name' }, 'Как вас зовут'),
       h('div', { class: 'row join-row' }, nameInput, save));
   }
-  return h('div', { class: 'hello-row' },
-    h('p', { class: 'plate pl-small hello' }, `Привет, ${name}!`),
-    h('button', { class: 'btn compact', type: 'button', onclick: () => { nameBlock.editing = true; route(); } }, 'Сменить'));
+  return h('div', { class: 'pill-row' },
+    h('span', { class: 'pill' }, `Привет, ${name}!`),
+    h('button', { class: 'pill pill-btn', type: 'button', onclick: () => { nameBlock.editing = true; route(); } }, 'Сменить имя'));
 }
 
 function rememberRoom(code, game) {
@@ -360,9 +418,9 @@ function recentBlock(games) {
   const done = readJSON('finished', {});
   const list = readJSON('recent', []).filter((r) => titles[r.game] && !done[r.code] && store.get('token:' + r.code)).slice(0, 3);
   if (!list.length) return null;
-  return h('section', { class: 'recent' },
-    h('p', { class: 'plate pl-small' }, 'Продолжить партию'),
-    list.map((r) => h('button', { class: 'btn compact recent-btn', onclick: () => go('?room=' + r.code) }, titles[r.game])));
+  return h('section', { class: 'pill-row recent' },
+    h('span', { class: 'pill pill-label' }, 'Продолжить:'),
+    list.map((r) => h('button', { class: 'pill pill-btn lilac', onclick: () => go('?room=' + r.code) }, titles[r.game], h('small', {}, ' · ' + r.code))));
 }
 
 // Статистика по играм: сыграно, побед, ничьих — пишется, когда партия заканчивается.
@@ -387,7 +445,7 @@ function recordResult(snap) {
 function statsPlate(game) {
   const g = readJSON('stats', {})[game];
   if (!g || !g.played) return null;
-  return h('div', { class: 'center' }, h('p', { class: 'plate pl-small stats' },
+  return h('div', { class: 'pill-row stats-row' }, h('span', { class: 'pill lilac' },
     `Сыграно ${g.played}, побед ${g.won}${g.draw ? `, ничьих ${g.draw}` : ''}`));
 }
 
@@ -434,7 +492,7 @@ async function showLobby(err) {
       bot.addEventListener('click', () => create(g.id, bot, true));
       return h('article', { class: 'card', 'data-game': g.id }, info.art(), h('h2', {}, g.title), h('p', {}, info.desc), statsPlate(g.id),
         levelBtn ? h('div', { class: 'row level-row' }, levelBtn) : null, h('div', { class: 'row' }, friend, bot));
-    })),
+    }), zumelieCard()),
     STATIC ? h('p', { class: 'panel join muted' }, 'Здесь все игры с ботом. Чтобы играть с другом по ссылке, запустите Игротеку у себя: инструкция в README на GitHub.') : h('form', {
       class: 'panel join',
       onsubmit: (e) => { e.preventDefault(); const c = codeInput.value.trim().toUpperCase(); if (c) go('?room=' + c); },
@@ -843,7 +901,7 @@ const RENDER = {
     }
 
     const hint = myTurn && !d.exch
-      ? h('div', { class: 'center' }, h('p', { class: 'plate pl-small w-hint' }, d.sel != null ? 'Нажмите на клетку поля' : 'Выберите букву, затем клетку'))
+      ? h('span', { class: 'pill lilac' }, d.sel != null ? 'Нажмите на клетку поля' : 'Выберите букву, затем клетку')
       : null;
 
     const finalRacks = st.racks ? h('p', { class: 'muted small center' },
@@ -858,8 +916,8 @@ const RENDER = {
           h('div', { class: 'w-zoom' }, zoomBtns)),
         boardScroller(view, h('div', { class: 'w-board' }, h('div', { class: 'w-grid' }, cells)))),
       h('div', { class: 'w-bottom' },
-        h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag plate pl-room' }, `В мешке: ${st.bag}`)),
-        review, hint, rack, controls,
+        h('div', { class: 'pill-row w-info' }, hint, h('span', { class: 'pill', title: 'Фишек в мешке' }, `Мешок: ${st.bag}`)),
+        review, rack, controls,
         // чей ход — внизу, по центру, на плашке
         h('div', { class: 'center' }, h('p', { class: 'status plate pl-status' + (ui.mine ? ' mine' : '') }, ui.status)),
         ui.footer, finalRacks, ui.stickerBar,
