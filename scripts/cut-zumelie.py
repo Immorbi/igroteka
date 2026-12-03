@@ -30,13 +30,26 @@ field.resize((1080, round(1080 * field.height / field.width)), Image.LANCZOS).sa
 
 frog = cutout(sys.argv[2])
 fa = np.asarray(frog).copy()
-# шарик во рту нарисует игра (цвет следующего выстрела) — убираем нарисованный
-ys = np.nonzero(fa[..., 3].max(1) > 0)[0]
-top = ys.min()
-fa[: top + 80, :, 3] = 0
-frog = Image.fromarray(fa); frog = frog.crop(frog.getchannel('A').getbbox())
-print('лягушка', frog.size, 'срез сверху до', top + 80)
+# нарисованный шарик во рту: фиолетовые пиксели вверху. Нижнюю часть шарика закрывают губы —
+# поэтому стираем только то, что выше губ, а игра рисует свой шарик ПОД лягушкой, на том же месте.
+rgb = fa[..., :3].astype(int)
+purple = (rgb[..., 2] - rgb[..., 1] > 25) & (rgb[..., 2] > 140) & (fa[..., 3] > 0)
+purple[fa.shape[0] // 3:] = False
+ys, xs = np.nonzero(purple)
+br = (xs.max() - xs.min()) / 2 + 5                   # радиус с контуром (по ширине — там шарик виден целиком)
+bx, by = (xs.min() + xs.max()) / 2, ys.min() - 5 + br
+lips = ys.max()                                      # ниже — губы
+yy, xx = np.mgrid[0:fa.shape[0], 0:fa.shape[1]]
+fa[((xx - bx) ** 2 + (yy - by) ** 2 < (br + 3) ** 2) & (yy <= lips), 3] = 0
+fa[: int(by - br - 2), :, 3] = 0                     # свечение над шариком
+frog = Image.fromarray(fa)
+box = frog.getchannel('A').getbbox()
+frog = frog.crop(box)
+fw = frog.width
+mouth = {'x': round((bx - box[0]) / fw, 4), 'y': round((by - box[1]) / fw, 4), 'r': round(br / fw, 4)}
+print('лягушка', frog.size, 'шарик во рту (доли ширины):', mouth)
 frog.thumbnail((520, 520), Image.LANCZOS); frog.save(OUT + 'frog.webp', quality=90)
+import json; json.dump(mouth, open(OUT + 'frog-mouth.json', 'w'))
 
 balls = cutout(sys.argv[3])
 ba = np.asarray(balls)
@@ -52,5 +65,8 @@ print('шариков', len(runs))
 names = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink']
 for (s, e), n in zip(runs, names):
     b = balls.crop((s, 0, e, balls.height)); b = b.crop(b.getchannel('A').getbbox())
-    side = max(b.size); sq = Image.new('RGBA', (side, side)); sq.paste(b, ((side - b.width) // 2, (side - b.height) // 2))
-    pass  # шарики рисует scripts/make-zumelie-balls.py (ровные круги в цветах палитры)
+    # рисунок чуть вытянут по вертикали — делаем круг; в квадрате 200: круг 0.88 с центром в 0.47 (как в игре)
+    d = 176
+    circle = b.resize((d, d), Image.LANCZOS)
+    sq = Image.new('RGBA', (200, 200)); sq.paste(circle, (94 - d // 2, 94 - d // 2), circle)
+    sq.save(OUT + f'ball-{n}.webp', quality=92)

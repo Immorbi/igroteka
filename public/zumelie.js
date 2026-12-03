@@ -5,8 +5,8 @@
 // Мир — в пикселях картинки поля 1536×2752; дорожка — public/zm/path.json (scripts/trace-zumelie-path.py).
 (function () {
   const W = 1536, H = 2752;
-  const D = 96;                          // диаметр шарика на дорожке
-  const FROG = { x: 765, y: 1380, w: 330 };
+  const D = 92;                          // диаметр шарика на дорожке
+  const FROG = { x: 765, y: 1370, w: 520 };
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];
   const SHOT_SPEED = 2600;
   const BACK_SPEED = 900;                // откат половинки цепочки к шарику того же цвета
@@ -16,7 +16,13 @@
   const SPR = { frog: img('zm/frog.webp') };
   for (const c of COLORS) SPR[c] = img(`zm/ball-${c}.webp`);
   let PATH = null;
-  const pathReady = fetch('zm/path.json').then((r) => r.json()).then((p) => { PATH = p; });
+  let MOUTH = { x: 0.5, y: 0, r: 0.08 }; // где на картинке лягушки рот (scripts/cut-zumelie.py), доли ширины
+  const pathReady = Promise.all([
+    fetch('zm/path.json').then((r) => r.json()).then((p) => { PATH = p; }),
+    fetch('zm/frog-mouth.json').then((r) => r.json()).then((m) => { MOUTH = m; }).catch(() => {}),
+  ]);
+  // точка рта относительно центра лягушки (в повёрнутой системе: рот смотрит вверх)
+  const mouthAt = (fh) => ({ x: (MOUTH.x - 0.5) * FROG.w, y: -fh / 2 + MOUTH.y * FROG.w, d: 2 * MOUTH.r * FROG.w });
 
   // уровни: сколько шариков, сколько цветов, скорость
   const level = (n) => ({
@@ -224,9 +230,10 @@
         ctx.save();
         ctx.translate(FROG.x, FROG.y);
         ctx.rotate(g.aim + Math.PI / 2);
+        const m = mouthAt(fh);
+        if (!g.lost && g.cur) ball(g.cur, m.x, m.y, m.d);   // шарик во рту, губы прикрывают его снизу
         ctx.drawImage(fr, -FROG.w / 2, -fh * 0.5, FROG.w, fh);
-        if (!g.lost && g.cur) ball(g.cur, 0, -fh * 0.5 + D * 0.05, D * 0.95);   // шарик во рту — следующий выстрел
-        if (!g.lost && g.next) ball(g.next, 0, fh * 0.1, D * 0.55);            // на спине — тот, что за ним
+        if (!g.lost && g.next) ball(g.next, 0, fh * 0.08, m.d * 0.6); // на спине — следующий
         ctx.restore();
       }
       if (g.banner) {
@@ -250,7 +257,7 @@
       if (g.over || g.lost || g.cool > 0 || g.shots.length >= 2 || !g.cur) return;
       const fr = SPR.frog, fh = fr.naturalHeight * (FROG.w / (fr.naturalWidth || 1));
       const dx = Math.cos(g.aim), dy = Math.sin(g.aim);
-      const r0 = fh * 0.5 - D * 0.05;
+      const r0 = -mouthAt(fh).y;
       g.shots.push({ c: g.cur, x: FROG.x + dx * r0, y: FROG.y + dy * r0, vx: dx * SHOT_SPEED, vy: dy * SHOT_SPEED });
       g.cur = g.next;
       g.next = pickColor();
