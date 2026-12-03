@@ -38,9 +38,16 @@ purple[fa.shape[0] // 3:] = False
 ys, xs = np.nonzero(purple)
 br = (xs.max() - xs.min()) / 2 + 5                   # радиус с контуром (по ширине — там шарик виден целиком)
 bx, by = (xs.min() + xs.max()) / 2, ys.min() - 5 + br
-lips = ys.max()                                      # ниже — губы
+# внутри круга шарика оставляем только голову лягушки (жёлто-зелёная заливка и её тёмный контур) —
+# она и прикрывает шарик снизу по своей дуге; всё остальное (шарик, его контур, кусочки рта) стираем
 yy, xx = np.mgrid[0:fa.shape[0], 0:fa.shape[1]]
-fa[((xx - bx) ** 2 + (yy - by) ** 2 < (br + 3) ** 2) & (yy <= lips), 3] = 0
+inside = (xx - bx) ** 2 + (yy - by) ** 2 < (br + 4) ** 2
+head = (rgb[..., 0] > 110) & (rgb[..., 1] > 100) & (rgb[..., 0] - rgb[..., 2] > 45) & (fa[..., 3] > 0)
+dark = rgb.max(2) < 90
+below = np.zeros_like(head)
+for k in range(1, 8): below[:-k] |= head[k:]                 # жёлтое прямо под тёмным — это контур головы
+keep = head | (dark & below)
+fa[inside & ~keep, 3] = 0
 fa[: int(by - br - 2), :, 3] = 0                     # свечение над шариком
 # дыру на месте шарика не закрашиваем: игра всегда рисует там свой шарик, губы прикрывают его снизу
 frog = Image.fromarray(fa)
@@ -64,15 +71,35 @@ while x < len(cols):
     x += 1
 print('шариков', len(runs))
 names = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink']
+
+def pencil_outline(im, cx, cy, r, seed=0, k=4):
+    """Карандашный контур поверх шарика: неровная толщина, зерно и лёгкий второй штрих (рисуем в k раз крупнее)."""
+    rng = np.random.default_rng(seed)
+    N = im.width * k
+    yy, xx = (np.mgrid[0:N, 0:N] + 0.5) / k
+    d = np.hypot(xx - cx, yy - cy)
+    th = np.arctan2(yy - cy, xx - cx)
+    wob = lambda amp: sum(amp / (i + 1) * np.sin((i + 2) * th + rng.uniform(0, 6.3)) for i in range(4))
+    inner = r - 3 + wob(0.8)                         # заходит на край шарика
+    outer = r + 4.5 + wob(1.6)                       # снаружи — толщина гуляет
+    main = np.clip(np.minimum(d - inner, outer - d) / 0.9, 0, 1)
+    # второй штрих: тонкий, смещённый, только на части окружности — как будто обвели ещё раз
+    off = r + 5.5 + wob(1.2)
+    seg = np.clip(np.sin(th * 2 + rng.uniform(0, 6.3)) * 2 - 0.6, 0, 1)
+    second = np.clip(1 - np.abs(d - off) / 1.1, 0, 1) * seg * 0.55
+    grain = rng.uniform(0.72, 1.0, (N, N))           # зерно карандаша
+    alpha = np.clip(np.maximum(main, second) * grain, 0, 1)
+    ink = np.zeros((N, N, 4)); ink[..., 0], ink[..., 1], ink[..., 2] = 48, 38, 34; ink[..., 3] = alpha * 255
+    layer = Image.fromarray(ink.astype('uint8'), 'RGBA').resize((im.width, im.height), Image.LANCZOS)
+    out = im.copy(); out.alpha_composite(layer)
+    return out
+
 for (s, e), n in zip(runs, names):
     b = balls.crop((s, 0, e, balls.height)); b = b.crop(b.getchannel('A').getbbox())
     # рисунок чуть вытянут по вертикали — делаем круг; в квадрате 200: круг 0.88 с центром в 0.47 (как в игре)
     d = 176
     circle = b.resize((d, d), Image.LANCZOS)
     sq = Image.new('RGBA', (200, 200))
-    # контур потолще: тёмный круг чуть больше шарика под ним
-    from PIL import ImageDraw
-    ImageDraw.Draw(sq).ellipse([94 - d / 2 - 5, 94 - d / 2 - 5, 94 + d / 2 + 5, 94 + d / 2 + 5], fill=(48, 40, 36, 255))
     sq.alpha_composite(circle, (94 - d // 2, 94 - d // 2))
-    sq = sq.resize((400, 400), Image.LANCZOS).resize((200, 200), Image.LANCZOS)
+    sq = pencil_outline(sq, 94, 94, d / 2, seed=len(n) * 7 + s)
     sq.save(OUT + f'ball-{n}.webp', quality=92)
