@@ -69,3 +69,17 @@ test('Зумелье: уровни проходятся, карты череду
   assert.ok(g.score > 0);
   for (const b of g.balls) assert.ok(Number.isFinite(b.s));
 });
+
+test('Зумелье: время уровня вышло — проигрыш', async () => {
+  const Z = load();
+  let ended = null, hud = null;
+  const G = Z.start({ append() {}, style: {} }, { onEnd: (r) => { ended = r; }, onHud: (h) => { hud = h; } });
+  await new Promise((r) => setTimeout(r, 50));
+  G._tick(6);                       // цепочка выехала, таймер пошёл
+  assert.ok(hud.time > 100 && hud.time <= 160, `на уровень даётся время: ${hud.time}`);
+  assert.equal(hud.map, 'Восьмёрка');
+  G._g.time = 0.5;
+  G._tick(4);
+  assert.ok(ended, 'игра закончилась');
+  assert.equal(ended.reason, 'time');
+});

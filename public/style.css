@@ -743,3 +743,8 @@ body.theme-words .pill-label, body.theme-zm .pill-label { color: #F4DDAE; }
 /* конец партии «Зумелья»: итог — на записке (не кнопка), кнопки крупнее, чтобы текст влезал */
 .plate.pl-room.zm-result { --b: 44px; font-size: 17px; margin: 6px auto 10px; }
 .zm-end-btns .btn.compact { --b: 56px; font-size: 15px; }
+/* таймер уровня «Зумелья»: последние 15 секунд — коралловый и пульсирует */
+.pill.zm-time { min-width: 62px; font-variant-numeric: tabular-nums; }
+.pill.zm-time.low { background: #D97768; color: #fff8ee; animation: zm-tick 1s ease-in-out infinite; }
+@keyframes zm-tick { 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .pill.zm-time.low { animation: none; } }

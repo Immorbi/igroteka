@@ -8,9 +8,9 @@
   const D = 92;                          // диаметр шарика на дорожке
   // Карты идут по кругу: 1-я — «восьмёрка», 2-я — «змейка», 3-я — «мятная». У каждой своё поле, дорожка и место лягушки.
   const MAPS = [
-    { field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 416 } },
-    { field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 320 } },
-    { field: 'zm/field3.webp', path: 'zm/path3.json', frog: { x: 840, y: 1225, w: 320 } },
+    { name: 'Восьмёрка', field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 416 } },
+    { name: 'Змейка', field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 320 } },
+    { name: 'Мятная поляна', field: 'zm/field3.webp', path: 'zm/path3.json', frog: { x: 840, y: 1225, w: 320 } },
   ];
   let FROG = MAPS[0].frog;
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];
@@ -35,6 +35,7 @@
     count: Math.min(42 + n * 8, 110),
     colors: Math.min(4 + Math.floor((n - 1) / 2), 6),
     speed: Math.min(52 + n * 7, 110),
+    time: Math.max(90, 160 - (n - 1) * 10),   // секунд на уровень: не успел — проигрыш
   });
 
   function start(box, opts = {}) {
@@ -63,7 +64,7 @@
     //   back   — цепочка 2,5 секунды катится назад.
     const POWERS = ['bomb', 'freeze', 'back'];
     const POWER_NAMES = { bomb: 'Бабах!', freeze: 'Заморозка!', back: 'Назад!' };
-    const hud = () => opts.onHud?.({ score: g.score, level: g.lvl });
+    const hud = () => opts.onHud?.({ score: g.score, level: g.lvl, time: Math.ceil(g.time), map: g.mapName });
 
     const pickColor = () => {
       const present = [...new Set(g.balls.map((b) => b.c))];
@@ -79,7 +80,8 @@
       Object.assign(g, { lvl: n, balls: [], toSpawn: p.count, colors: p.colors, speed: p.speed, intro: true, shots: [], combo: 0, freeze: 0, reverse: 0, spawned: 0, boom: null });
       g.cur = COLORS[Math.floor(Math.random() * g.colors)];
       g.next = COLORS[Math.floor(Math.random() * g.colors)];
-      g.banner = { text: `Уровень ${n}`, t: 1.6 };
+      g.time = p.time; g.mapName = map.name;
+      g.banner = { text: `Уровень ${n}`, sub: map.name, t: 2 };
       hud();
     }
     let lastSpawn = null;
@@ -164,8 +166,16 @@
         g.sink += dt;
         for (const b of g.balls) { b.s += 1800 * dt; b.ds = b.s; }
         g.balls = g.balls.filter((b) => b.s < L);
-        if (!g.balls.length || g.sink > 2.5) { g.over = true; opts.onEnd?.({ score: g.score, level: g.lvl }); }
+        if (!g.balls.length || g.sink > 2.5) { g.over = true; opts.onEnd?.({ score: g.score, level: g.lvl, reason: g.reason }); }
         return;
+      }
+
+      // таймер уровня: идёт, пока цепочка не выехала полностью и после; вышло время — проигрыш
+      if (!g.intro) {
+        const before = Math.ceil(g.time);
+        g.time = Math.max(0, g.time - dt);
+        if (Math.ceil(g.time) !== before) hud();
+        if (g.time <= 0) { g.lost = true; g.reason = 'time'; g.banner = { text: 'Время вышло!', t: 2.5 }; return; }
       }
 
       const B = g.balls;
@@ -226,9 +236,10 @@
         if (!present.has(g.cur)) g.cur = pickColor();
         if (!present.has(g.next)) g.next = pickColor();
       }
-      if (B.length && B[B.length - 1].s >= L - D * 0.3) { g.lost = true; opts.onLose?.(); return; }
+      if (B.length && B[B.length - 1].s >= L - D * 0.3) { g.lost = true; g.reason = 'hole'; return; }
       if (!B.length && g.toSpawn === 0 && !g.shots.length) {
-        g.score += 100 * g.lvl;
+        // уровень пройден: бонус за уровень и за оставшиеся секунды, дальше — следующая локация
+        g.score += 100 * g.lvl + Math.ceil(g.time) * 5;
         hud();
         newLevel(g.lvl + 1);
       }
@@ -343,6 +354,10 @@
         ctx.textAlign = 'center';
         ctx.lineWidth = 16; ctx.strokeStyle = '#302824'; ctx.fillStyle = '#F4DDAE';
         ctx.strokeText(g.banner.text, W / 2, FROG.y - 260); ctx.fillText(g.banner.text, W / 2, FROG.y - 260);
+        if (g.banner.sub) {
+          ctx.font = '700 70px Marmelad, sans-serif'; ctx.lineWidth = 12;
+          ctx.strokeText(g.banner.sub, W / 2, FROG.y - 170); ctx.fillText(g.banner.sub, W / 2, FROG.y - 170);
+        }
         ctx.globalAlpha = 1;
       }
     }

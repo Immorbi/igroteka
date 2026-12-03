@@ -325,16 +325,18 @@ function showZumelie() {
   document.body.classList.add('theme-zm');
   const scoreEl = h('span', { class: 'pill' }, 'Очки: 0');
   const bestEl = h('span', { class: 'pill lilac' }, `Рекорд: ${zmBest()}`);
+  const timeEl = h('span', { class: 'pill zm-time', 'aria-label': 'Осталось времени' }, '0:00');
+  const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   const field = h('div', { class: 'zm-field' });
   const root = h('div', { class: 'room zm' },
     h('div', { class: 'zm-top' },
       h('button', { class: 'w-chip zoom-btn back-btn', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
-      scoreEl, bestEl),
+      scoreEl, timeEl, bestEl),
     field,
     h('div', { class: 'pill-row zm-help' }, h('span', { class: 'pill lilac' }, 'Нажмите на лягушку, чтобы сменить шарик')));
   put(app, root);
 
-  const end = (score, lvl) => {
+  const end = (score, lvl, reason) => {
     const record = score > zmBest();
     if (record) store.set('zm-best', String(score));
     bestEl.textContent = `Рекорд: ${zmBest()}`;
@@ -344,7 +346,7 @@ function showZumelie() {
     store.set('stats', JSON.stringify(stats));
     root.append(h('div', { class: 'win-overlay', role: 'dialog', 'aria-label': 'Игра окончена' },
       h('div', { class: 'win-card' },
-        h('h2', { class: 'plate pl-win' }, record ? 'Новый рекорд!' : 'Игра окончена'),
+        h('h2', { class: 'plate pl-win' }, record ? 'Новый рекорд!' : reason === 'time' ? 'Время вышло' : 'Игра окончена'),
         h('p', { class: 'plate pl-room zm-result' }, `Очки: ${score}, уровень ${lvl}`),
         h('div', { class: 'row center zm-end-btns' },
           h('button', { class: 'btn compact ok', onclick: run }, 'Ещё раз'),
@@ -356,8 +358,12 @@ function showZumelie() {
     field.replaceChildren();
     scoreEl.textContent = 'Очки: 0';
     zmGame = self.Zumelie.start(field, {
-      onHud: ({ score }) => { scoreEl.textContent = `Очки: ${score}`; },
-      onEnd: ({ score, level }) => end(score, level),
+      onHud: ({ score, time }) => {
+        scoreEl.textContent = `Очки: ${score}`;
+        timeEl.textContent = clock(time);
+        timeEl.classList.toggle('low', time <= 15);
+      },
+      onEnd: ({ score, level, reason }) => end(score, level, reason),
     });
   }
   run();
