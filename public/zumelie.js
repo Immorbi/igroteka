@@ -8,8 +8,8 @@
   const D = 92;                          // диаметр шарика на дорожке
   // Карты чередуются по уровням: 1-я — «восьмёрка», 2-я — «змейка». У каждой своё поле, дорожка и место лягушки.
   const MAPS = [
-    { field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 520 } },
-    { field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 400 } },
+    { field: 'zm/field.webp', path: 'zm/path.json', frog: { x: 765, y: 1370, w: 416 } },
+    { field: 'zm/field2.webp', path: 'zm/path2.json', frog: { x: 768, y: 1168, w: 320 } },
   ];
   let FROG = MAPS[0].frog;
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];
@@ -18,7 +18,7 @@
   const PUSH_SPEED = 1400;               // как быстро цепочка раздвигается под вставленный шарик
 
   const img = (src) => { const i = new Image(); i.src = src; return i; };
-  const SPR = { frog: img('zm/frog.webp') };
+  const SPR = { frog: img('zm/frog.webp'), frogBack: img('zm/frog-back.webp') };
   for (const c of COLORS) SPR[c] = img(`zm/ball-${c}.webp`);
   let PATH = null;                       // дорожка текущей карты
   let MOUTH = { x: 0.5, y: 0, r: 0.08 }; // где на картинке лягушки рот (scripts/cut-zumelie.py), доли ширины
@@ -325,7 +325,8 @@
         ctx.translate(FROG.x, FROG.y);
         ctx.rotate(g.aim + Math.PI / 2);
         const m = mouthAt(fh);
-        ball(g.cur || COLORS[0], m.x, m.y, m.d);   // шарик во рту всегда, губы прикрывают его снизу
+        if (SPR.frogBack.complete) ctx.drawImage(SPR.frogBack, -FROG.w / 2, -fh * 0.5, FROG.w, fh); // рот
+        ball(g.cur || COLORS[0], m.x, m.y, m.d);   // шарик во рту всегда, голова прикрывает его снизу
         ctx.drawImage(fr, -FROG.w / 2, -fh * 0.5, FROG.w, fh);
         if (!g.lost && g.next) ball(g.next, 0, fh * 0.08, m.d * 0.6); // на спине — следующий
         ctx.restore();

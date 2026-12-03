@@ -47,12 +47,17 @@ dark = rgb.max(2) < 90
 below = np.zeros_like(head)
 for k in range(1, 8): below[:-k] |= head[k:]                 # жёлтое прямо под тёмным — это контур головы
 keep = head | (dark & below)
+# задний слой — рот: та же лягушка, но на месте нарисованного шарика розовое нёбо.
+# Игра рисует: рот → шарик → голову (передний слой), поэтому у челюстей не остаётся щелей.
+back = fa.copy()
+back[inside & ~keep & (fa[..., 3] > 0), :3] = (176, 98, 104)
+back[: int(by - br - 2), :, 3] = 0
 fa[inside & ~keep, 3] = 0
 fa[: int(by - br - 2), :, 3] = 0                     # свечение над шариком
-# дыру на месте шарика не закрашиваем: игра всегда рисует там свой шарик, губы прикрывают его снизу
-frog = Image.fromarray(fa)
-box = frog.getchannel('A').getbbox()
-frog = frog.crop(box)
+frog, back = Image.fromarray(fa), Image.fromarray(back)
+box = back.getchannel('A').getbbox()                 # общий кадр для обоих слоёв
+frog, back = frog.crop(box), back.crop(box)
+back.thumbnail((520, 520), Image.LANCZOS); back.save(OUT + 'frog-back.webp', quality=90)
 fw = frog.width
 mouth = {'x': round((bx - box[0]) / fw, 4), 'y': round((by - box[1]) / fw, 4), 'r': round(br / fw, 4)}
 print('лягушка', frog.size, 'шарик во рту (доли ширины):', mouth)

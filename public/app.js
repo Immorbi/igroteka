@@ -345,8 +345,8 @@ function showZumelie() {
     root.append(h('div', { class: 'win-overlay', role: 'dialog', 'aria-label': 'Игра окончена' },
       h('div', { class: 'win-card' },
         h('h2', { class: 'plate pl-win' }, record ? 'Новый рекорд!' : 'Игра окончена'),
-        h('p', { class: 'plate pl-small win-score' }, `Очки: ${score}, уровень ${lvl}`),
-        h('div', { class: 'row center' },
+        h('p', { class: 'plate pl-room zm-result' }, `Очки: ${score}, уровень ${lvl}`),
+        h('div', { class: 'row center zm-end-btns' },
           h('button', { class: 'btn compact ok', onclick: run }, 'Ещё раз'),
           h('button', { class: 'btn compact', onclick: () => go(location.pathname) }, 'Все игры')))));
   };

@@ -67,9 +67,11 @@ test('универсальная фишка: любая буква и 0 очко
 // Партия ботов: на каждой позиции все найденные движком ходы проходят проверку правил,
 // все слова (и перпендикулярные) есть в словаре, а очки движка совпадают с подсчётом правил.
 test('все найденные ходы допустимы, очки и пересечения сходятся', () => {
-  const s = fresh(null, 'hard');
   const engine = words._engine();
   let checked = 0, withCross = 0;
+  // раздачи случайные: на неудачной руке ходов мало, поэтому играем несколько партий, пока не наберём проверок
+  for (let game = 0; game < 8 && (checked < 200 || !withCross); game++) {
+  const s = fresh(null, 'hard');
   for (let turn = 0; turn < 30 && s.winner == null; turn++) {
     const seat = s.turn;
     const moves = engine.generate(s.board, s.racks[seat]);
@@ -83,6 +85,7 @@ test('все найденные ходы допустимы, очки и пер�
       checked++;
     }
     assert.equal(words.move(s, seat, words.bot(s, seat)), undefined);
+  }
   }
   assert.ok(checked > 50, `проверено ходов: ${checked}`);
   assert.ok(withCross > 0, 'были ходы с перпендикулярными словами');

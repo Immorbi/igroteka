@@ -20,13 +20,14 @@ for i, c in enumerate(seq * 2):
     x, y = pts[k]
     if y0 - 50 < y < y0 + h + 50: crop.alpha_composite(balls[c], (int(x - 49), int(y - y0 - 49)))
 frog = Image.open('public/zm/frog.webp').convert('RGBA')
-fw = 520; fr = frog.resize((fw, round(frog.height * fw / frog.width)), Image.LANCZOS).rotate(-28, expand=True, resample=Image.BICUBIC)
+fw = 416; fr = frog.resize((fw, round(frog.height * fw / frog.width)), Image.LANCZOS).rotate(-28, expand=True, resample=Image.BICUBIC)
 # шарик во рту — как в игре: под лягушкой, губы прикрывают его снизу
 m = json.load(open('public/zm/frog-mouth.json'))
 fr0 = frog.resize((fw, round(frog.height * fw / frog.width)), Image.LANCZOS)
 layer = Image.new('RGBA', (fw + 200, fr0.height + 200))
 d = 2 * m['r'] * fw; k = round(d / 0.88)
 bm = Image.open('public/zm/ball-gold.webp').convert('RGBA').resize((k, k), Image.LANCZOS)
+layer.alpha_composite(Image.open('public/zm/frog-back.webp').convert('RGBA').resize(fr0.size, Image.LANCZOS), (100, 100))
 layer.alpha_composite(bm, (round(100 + m['x'] * fw - 0.47 * k), round(100 + m['y'] * fw - 0.47 * k)))
 layer.alpha_composite(fr0, (100, 100))
 fr = layer.rotate(-28, expand=True, resample=Image.BICUBIC)

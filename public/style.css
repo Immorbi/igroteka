@@ -740,3 +740,6 @@ body.theme-words .pill-label, body.theme-zm .pill-label { color: #F4DDAE; }
 .w-info .pill { font-size: 14px; min-height: 30px; }
 .stats-row { margin: 2px 0 4px; }
 .stats-row .pill { font-size: 13px; min-height: 28px; }
+/* конец партии «Зумелья»: итог — на записке (не кнопка), кнопки крупнее, чтобы текст влезал */
+.plate.pl-room.zm-result { --b: 44px; font-size: 17px; margin: 6px auto 10px; }
+.zm-end-btns .btn.compact { --b: 56px; font-size: 15px; }
