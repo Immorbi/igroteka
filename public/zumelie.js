@@ -5,7 +5,7 @@
 // Мир — в пикселях картинки поля 1536×2752; дорожка — public/zm/path.json (scripts/trace-zumelie-path.py).
 (function () {
   const W = 1536, H = 2752;
-  const D = 88;                          // диаметр шарика на дорожке
+  const D = 96;                          // диаметр шарика на дорожке
   const FROG = { x: 765, y: 1380, w: 330 };
   const COLORS = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink'];
   const SHOT_SPEED = 2600;
@@ -183,7 +183,9 @@
     }
     const ball = (c, x, y, d, alpha = 1) => {
       ctx.globalAlpha = alpha;
-      if (SPR[c].complete) ctx.drawImage(SPR[c], x - d / 2, y - d / 2, d, d);
+      // картинка шарика (scripts/make-zumelie-balls.py): круг радиусом 0.44 с центром в 0.47, остальное — тень
+      const k = d / 0.88;
+      if (SPR[c].complete) ctx.drawImage(SPR[c], x - 0.47 * k, y - 0.47 * k, k, k);
       ctx.globalAlpha = 1;
     };
     function draw() {

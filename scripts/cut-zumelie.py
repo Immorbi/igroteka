@@ -53,4 +53,4 @@ names = ['coral', 'gold', 'green', 'blue', 'lilac', 'pink']
 for (s, e), n in zip(runs, names):
     b = balls.crop((s, 0, e, balls.height)); b = b.crop(b.getchannel('A').getbbox())
     side = max(b.size); sq = Image.new('RGBA', (side, side)); sq.paste(b, ((side - b.width) // 2, (side - b.height) // 2))
-    sq.resize((128, 128), Image.LANCZOS).save(OUT + f'ball-{n}.webp', quality=92)
+    pass  # шарики рисует scripts/make-zumelie-balls.py (ровные круги в цветах палитры)
