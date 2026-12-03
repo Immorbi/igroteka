@@ -174,7 +174,6 @@
       const head = B.length ? B[B.length - 1].s : 0;
       if (g.intro && (head > L * 0.3 || (g.toSpawn === 0 && !B.length))) g.intro = false;
       let v = g.intro ? 520 : g.speed;
-      if (!g.intro && head > L * 0.85) v *= 0.6; // у самого круга чуть медленнее — шанс спастись
       if (g.freeze > 0) { g.freeze -= dt; v = 0; }
       if (g.boom) { g.boom.t += dt; if (g.boom.t > 0.5) g.boom = null; }
       if (g.reverse > 0) {
@@ -220,6 +219,12 @@
       }
       g.shots = g.shots.filter((s) => !s.dead);
 
+      // цвет кончился на дорожке — в руке его тоже больше не будет (и во рту, и на спине)
+      if (B.length) {
+        const present = new Set(B.map((b) => b.c));
+        if (!present.has(g.cur)) g.cur = pickColor();
+        if (!present.has(g.next)) g.next = pickColor();
+      }
       if (B.length && B[B.length - 1].s >= L - D * 0.3) { g.lost = true; opts.onLose?.(); return; }
       if (!B.length && g.toSpawn === 0 && !g.shots.length) {
         g.score += 100 * g.lvl;
