@@ -187,53 +187,64 @@ function popSticker(seat, id) {
   setTimeout(() => el.remove(), 2800);
 }
 
-/* Окно с полем «Словодела»: помнит прокрутку между перерисовками, ловит щипок и Ctrl+колесо. */
-function boardScroller(view, setZoom, board) {
+/* Окно с полем «Словодела»: плавное увеличение щипком и Ctrl+колесом, прокрутка помнится между перерисовками. */
+const BOARD_ZMAX = 3;
+function boardScroller(view, board) {
   const el = h('div', { class: 'w-scroll' }, board);
-  el.addEventListener('scroll', () => { if (view.zoom) view.wpos = [el.scrollLeft, el.scrollTop]; }, { passive: true });
-  if (view.zoom) {
-    // элемент окажется в документе сразу после перерисовки — тогда и ставим прокрутку (до отрисовки кадра)
-    queueMicrotask(() => {
-      if (view.zoomFocus) {
-        const f = view.zoomFocus;
-        el.scrollLeft = f.x * el.scrollWidth - el.clientWidth / 2;
-        el.scrollTop = f.y * el.scrollHeight - el.clientHeight / 2;
-        view.zoomFocus = null;
-        view.wpos = [el.scrollLeft, el.scrollTop];
-      } else if (view.wpos) [el.scrollLeft, el.scrollTop] = view.wpos;
-    });
-  }
-  // точка экрана → доля картинки поля (куда навести лупу)
-  const focusAt = (x, y) => {
-    const r = board.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (x - r.left) / r.width)), y: Math.min(1, Math.max(0, (y - r.top) / r.height)) };
+  const save = () => {
+    view.wpos = [el.scrollLeft, el.scrollTop];
+    // какая точка поля сейчас в центре окна — от неё увеличивают кнопки
+    view.center = { x: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth, y: (el.scrollTop + el.clientHeight / 2) / el.scrollHeight };
   };
-  const pts = new Map();
-  let d0 = 0;
-  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-  el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2) d0 = dist();
+  // точку поля (fx, fy — доли картинки) ставим в точку окна (sx, sy — доли окна)
+  const place = ({ fx, fy, sx, sy }) => {
+    el.scrollLeft = fx * el.scrollWidth - sx * el.clientWidth;
+    el.scrollTop = fy * el.scrollHeight - sy * el.clientHeight;
+  };
+  el.addEventListener('scroll', save, { passive: true });
+  queueMicrotask(() => { // элемент уже в документе, кадр ещё не нарисован
+    if (view.anchor) { place(view.anchor); view.anchor = null; } else if (view.wpos) [el.scrollLeft, el.scrollTop] = view.wpos;
+    save();
   });
-  el.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId)) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size !== 2 || !d0) return;
-    const k = dist() / d0;
-    if (k > 1.25 && !view.zoom) {
-      const [a, b] = [...pts.values()];
-      d0 = 0; setZoom(true, focusAt((a.x + b.x) / 2, (a.y + b.y) / 2));
-    } else if (k < 0.8 && view.zoom) { d0 = 0; setZoom(false); }
-  });
-  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) d0 = 0; };
-  el.addEventListener('pointerup', up);
-  el.addEventListener('pointercancel', up);
+  // живое изменение масштаба без перерисовки: точка под пальцами/курсором остаётся на месте
+  const live = (z, cx, cy, fx, fy) => {
+    z = Math.min(BOARD_ZMAX, Math.max(1, z));
+    view.bz = z;
+    const root = el.closest('.words');
+    root.style.setProperty('--bz', z);
+    root.classList.toggle('zoomed', z > 1.01);
+    const r = el.getBoundingClientRect();
+    place({ fx, fy, sx: (cx - r.left) / r.width, sy: (cy - r.top) / r.height });
+  };
+  const frac = (cx, cy) => {
+    const r = board.getBoundingClientRect();
+    return [(cx - r.left) / r.width, (cy - r.top) / r.height];
+  };
+  let pinch = null, endTimer = null;
+  const settle = () => { clearTimeout(endTimer); endTimer = setTimeout(() => { if (view.bz < 1.1) view.bz = 1; view.rerender(); }, 250); }; // обновить кнопки «+»/«−»
+  const two = (e) => {
+    const [a, b] = e.touches;
+    return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+  };
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2) return;
+    const t = two(e);
+    const [fx, fy] = frac(t.x, t.y);
+    pinch = { d0: t.d, z0: view.bz || 1, fx, fy };
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const t = two(e);
+    live(pinch.z0 * t.d / pinch.d0, t.x, t.y, pinch.fx, pinch.fy);
+  }, { passive: false });
+  el.addEventListener('touchend', (e) => { if (pinch && e.touches.length < 2) { pinch = null; settle(); } });
   el.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return; // щипок на тачпаде приходит как Ctrl+колесо
     e.preventDefault();
-    if (e.deltaY < 0 && !view.zoom) setZoom(true, focusAt(e.clientX, e.clientY));
-    else if (e.deltaY > 0 && view.zoom) setZoom(false);
+    const [fx, fy] = frac(e.clientX, e.clientY);
+    live((view.bz || 1) * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY, fx, fy);
+    settle();
   }, { passive: false });
   return el;
 }
@@ -756,21 +767,26 @@ const RENDER = {
         }
       }
     }
-    // Лупа: поле увеличивается внутри своего окна и двигается пальцем; остальной экран не смещается.
-    // Включается кнопкой «+», щипком двумя пальцами или Ctrl+колесо; при включении наводится на место игры.
+    // Лупа: поле плавно увеличивается (×1…×3) внутри своего окна — щипком, Ctrl+колесом или кнопками «+»/«−».
     const GRID = { x: 0.14667, y: 0.14433, w: 0.72667, h: 0.69954 }; // где сетка лежит на картинке поля
     const cellFocus = (list) => {
       const r = list.reduce((a, t) => a + t[0], 0) / list.length, c = list.reduce((a, t) => a + t[1], 0) / list.length;
       return { x: GRID.x + GRID.w * (c + 0.5) / 15, y: GRID.y + GRID.h * (r + 0.5) / 15 };
     };
-    const setZoom = (on, focus) => {
-      if (!!view.zoom === on) return;
-      view.zoom = on;
-      view.wpos = null;
-      view.zoomFocus = on ? focus || cellFocus(d.cells.length ? d.cells.map((t) => [t.r, t.c]) : st.last.length ? st.last : [[7, 7]]) : null;
+    const bz = view.bz || 1;
+    const zoomStep = (k) => {
+      const z = Math.min(BOARD_ZMAX, Math.max(1, bz * k));
+      if (z === bz) return;
+      // из обычного вида наводимся на место игры, дальше — увеличиваем то, что сейчас в центре окна
+      const f = bz <= 1.01 ? cellFocus(d.cells.length ? d.cells.map((t) => [t.r, t.c]) : st.last.length ? st.last : [[7, 7]]) : view.center;
+      view.bz = z;
+      view.anchor = f ? { fx: f.x, fy: f.y, sx: 0.5, sy: 0.5 } : null;
       rerender();
     };
-    const zoomBtn = h('button', { class: 'w-chip zoom-btn', 'aria-pressed': String(!!view.zoom), 'aria-label': view.zoom ? 'Уменьшить поле' : 'Увеличить поле', onclick: () => setZoom(!view.zoom) }, view.zoom ? '−' : '+');
+    const zoomBtns = [
+      bz > 1.01 ? h('button', { class: 'w-chip zoom-btn', 'aria-label': 'Уменьшить поле', onclick: () => zoomStep(1 / 1.6) }, '−') : null,
+      h('button', { class: 'w-chip zoom-btn', 'aria-label': 'Увеличить поле', disabled: bz >= BOARD_ZMAX - 0.01, onclick: () => zoomStep(1.6) }, '+'),
+    ];
     const turnOn = st.winner == null && !pend;
     // Игроки с очками — поверх верхней части картинки (там же всплывают стикеры).
     const chips = [0, 1].map((i) => h('div', {
@@ -834,13 +850,13 @@ const RENDER = {
       [0, 1].map((i) => `${name(i)}: ${st.racks[i].join(' ') || 'пусто'}`).join(', '), ' (очки за оставшиеся буквы вычтены)') : null;
 
     // Вся картинка — это экран игры: сетка лежит на её поле, управление — на каменной стене внизу.
-    return h('div', { class: 'words' + (view.zoom ? ' zoomed' : '') },
+    return h('div', { class: 'words' + (bz > 1.01 ? ' zoomed' : ''), style: `--bz:${bz}` },
       h('div', { class: 'w-stage' },
         h('div', { class: 'w-top' },
           h('button', { class: 'w-chip', 'aria-label': 'Все игры', onclick: () => go(location.pathname) }, '←'),
           h('div', { class: 'w-players players' }, chips),
-          zoomBtn),
-        boardScroller(view, setZoom, h('div', { class: 'w-board' }, h('div', { class: 'w-grid' }, cells)))),
+          h('div', { class: 'w-zoom' }, zoomBtns)),
+        boardScroller(view, h('div', { class: 'w-board' }, h('div', { class: 'w-grid' }, cells)))),
       h('div', { class: 'w-bottom' },
         h('div', { class: 'w-statusrow' }, h('span', { class: 'w-bag plate pl-room' }, `В мешке: ${st.bag}`)),
         review, hint, rack, controls,
